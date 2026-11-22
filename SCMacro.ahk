@@ -1501,8 +1501,6 @@ EnterPrice(Price) {
     Click, 905, 160
     Sleep, 500
 
-    Click, 600, 500
-    Sleep, 500
 }
 
 TradeVerification() {
@@ -1609,7 +1607,7 @@ CalculatingSumItems(Lang := "ru") {
     return GrandTotal
 }
 
-TradeCheck(Lang := "ru", TimeoutMs := 15000) {
+FindTradeWindow(Lang := "ru", TimeoutMs := 15000) {
     global isRunning, isTradeRunning
     if (!isRunning || !isTradeRunning)
         return false
@@ -1620,7 +1618,7 @@ TradeCheck(Lang := "ru", TimeoutMs := 15000) {
     if (Width <= 0 || Height <= 0)
         return false
 
-    TempFile := A_ScriptDir . "\lib\OCR\TradeCheckLastScreen.png"
+    TempFile := A_ScriptDir . "\lib\OCR\FindTradeWindowLastScreen.png"
     Scale := 3
     StartTime := A_TickCount
 
@@ -1658,47 +1656,115 @@ TradeCheck(Lang := "ru", TimeoutMs := 15000) {
 }
 
 tradeBot() {
-    global isRunning, isTradeRunning
-
-    if (!isRunning || !isTradeRunning)
+    global isRunning, isTradeRunning, WebHookCheckBoxScreenshotTrade, WebhookURL
+    State := "IDLE"
+    CurrentPrice := 0
+    TradeStartTime := 0
+    
+    if (!FindTradeWindow()) {
+        LogMessage("Окно трейда так и не открылось")
+        stopTrade()
         return
+    }
 
-    try {
-        if (!TradeCheck())
+    TradeStartTime := A_TickCount
+
+    Loop {
+        if (!isRunning || !isTradeRunning) {
             return
+        }
 
-        Total := CalculatingSumItems()
-        if (Total <= 0)
+        if (State != "DONE" && !FindTradeWindow("ru", 1000)) {
+            LogMessage("Окно трейда закрыто до завершения")
+            if (WebHookCheckBoxScreenshotTrade == 1) {
+                Discord_SendScreen(WebhookURL, "Трейд был отменен!")
+            }
+            stopTrade()
             return
+        }
 
-        EnterPrice(Total)
+        if (A_TickCount - TradeStartTime > 90000) {
+            LogMessage("Превышено время ожидания сделки (90 сек)")
+            Send, {Esc}
+            Sleep, 500
+            if (WebHookCheckBoxScreenshotTrade == 1) {
+                Discord_SendScreen(WebhookURL, "Трейд отменился по таймауту!")
+            }
+            stopTrade()
+            return
+        }
 
-        startTime := A_TickCount
-        while (A_TickCount - startTime < 60000) {
-            if (!isRunning || !isTradeRunning)
-                return
-            if (TradeVerification()) {
-                Total2 := CalculatingSumItems()
-
-                if (Total2 <= 0) {
-                    return
-                }
-                else if (Total2 != Total) {
-                    EnterPrice(Total2)
-                    Total := Total2
-                    startTime := A_TickCount 
-                }
-                else if (Total2 == Total) {
-                    return
-                }
+        if (State = "IDLE") {
+            Sleep, 4000
+            State := "FIRST_CALC"
+        } 
+        else if (State = "FIRST_CALC") {
+            CurrentPrice := CalculatingSumItems()
+            if (CurrentPrice > 0) {
+                EnterPrice(CurrentPrice)
+                State := "WAIT_PLAYER"
+            } else {
+                Sleep, 1000
+            }
+        } 
+        else if (State = "WAIT_PLAYER") {
+            if (!WaitForTradeVerification(3000)) {
+                continue
             }
 
-            Sleep, 1000
+            NewPrice := CalculatingSumItems()
+            
+            if (NewPrice != CurrentPrice) {
+                LogMessage("Сумма изменилась (" . CurrentPrice . " -> " . NewPrice . "), обновляю цену")
+                CurrentPrice := NewPrice
+                if (CurrentPrice > 0) {
+                    EnterPrice(CurrentPrice)
+                }
+                Sleep, 500
+                continue
+            }
+
+            if (CurrentPrice > 0 && TradeVerification()) {
+                Click, 600, 500
+                Sleep, 500
+                
+                st := TradeStatus()
+                if (WebHookCheckBoxScreenshotTrade == 1) {
+                    if (st == 1) {
+                        Discord_SendScreen(WebhookURL, "Трейд прошел успешно!")
+                    } else if (st == 0 || st == 2) {
+                        Discord_SendScreen(WebhookURL, "Трейд был отменен!")
+                    }
+                }
+                
+                State := "DONE"
+            }
+        } 
+        else if (State = "DONE") {
+            Sleep, 500
+            stopTrade()
+            return
         }
-    } finally {
-        stopTrade()
     }
 }
+
+stopTrade() {
+    global isRunning, isTradeRunning
+    if (isTradeRunning) {
+        isTradeRunning := false
+        LogMessage("Заканчиваю трейд")
+        
+        leaveSquad()
+        Sleep, 1000
+        
+        if (isRunning) {
+            LogMessage("Возобновляю поиск трейда")
+            startSearching()
+        }
+    }
+}
+
+
 
 
 WaitForTradeVerification(timeoutMs) {
@@ -1723,22 +1789,6 @@ startTrade() {
         LogMessage("Начинаю трейд")
         Sleep, 1000
         tradeBot()
-    }
-}
-
-stopTrade() {
-    global isTradeRunning
-    if (isTradeRunning) {
-        st := tradeStatus()
-        If (WebHookCheckBoxScreenshotTrade == 1) {
-            If (st == 1){
-                Discord_SendScreen(WebhookURL, Трейд прошел успешно!)
-            }else if (st == 2) {
-                Discord_SendScreen(WebhookURL, Трейд был отменен!)
-            }
-        }
-        isTradeRunning := false
-        LogMessage("Заканчиваю трейд")
     }
 }
 
