@@ -46,23 +46,23 @@ if (screenWidth != 1920 || screenHeight != 1080) {
 
 OnMessage(0x0201, "WM_LBUTTONDOWN")
 
-Gui, Font, s10 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s10 cC1121F, 9CA3AF, Segoe UI
 Gui, -Caption +Border
-Gui, Color, 000000
+Gui, Color, 080808
 
-Gui, Font, s20 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s20 cC1121F, 9CA3AF, Segoe UI
 Gui, Add, Text, x20 y10 h15, HolyMacro
-Gui, Font, s11 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s11 cC1121F, 9CA3AF, Segoe UI
 
-Gui, Font, s30 ffffff, 9CA3AF, Segoe UI
+Gui, Font, s30 cC1121F, 9CA3AF, Segoe UI
 Gui, Add, Text, x380 y3 w50 h50 gMinimizeGui, _
 
 Gui, Tab, 1
-Gui, Font, s11 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s11 cC1121F, 9CA3AF, Segoe UI
 Gui, Add, Tab3, x10 y55 w400 h320, Главная|Товар|Настройки|Вебхук
-Gui, Font, s16 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s16 cC1121F, 9CA3AF, Segoe UI
 Gui, Add, Button, x90 y200 w240 h50 vStartButton gStartMacro, ▶ ЗАПУСТИТЬ
-Gui, Font, s12 , 9CA3AF, Segoe UI
+Gui, Font, s12 , cC1121F, Segoe UI
 Gui, Add, Text, x0 y345 w420 h420 Center, F3 для выхода
 
 
@@ -70,7 +70,7 @@ Gui, Add, Text, x0 y345 w420 h420 Center, F3 для выхода
 
 
 Gui, Tab, 2
-Gui, Font, s11 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s11 cC1121F, 9CA3AF, Segoe UI
 
 Gui, Add, Text, x25 y90 w200 h25, Крафт
 Gui, Add, Button, x25 y115 w170 h30 gOpenSetingsWindowCraft, Настроить
@@ -774,35 +774,40 @@ SaveSeasonBox() {
 }
 
 Gui, Tab, 3
-Gui, Font, s20 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s20 cC1121F, 9CA3AF, Segoe UI Bold
 Gui, Add, Text, x20 y10 h15, HolyMacro
-Gui, Font, s11 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s11 cC1121F, 9CA3AF, Segoe UI Bold
 
 Gui, Add, Text, x25 y85 w400 h15, Текст сообщения для отправки в чат(140 символов)
-Gui, Color, ,1E1E1E
-Gui, Font, s10 1E1E1E,, Segoe UI
+Gui, Color, ,cC1121F
+Gui, Font, s10 c080808,, Segoe UI Bold
 Gui, Add, Edit, x24 y105 w380 h25 -E0x200 +Border vInputMsg, %SetingsMsg%
 GuiControl, +Limit, InputMsg 
 
+Gui, Font, s11 cC1121F, 9CA3AF, Segoe UI Bold
 Gui, Add, Text, x25 y140 w400 h15, Кол-во денег которое можно потратить
-Gui, Color, ,1E1E1E
-Gui, Font, s10 1E1E1E,, Segoe UI
+Gui, Color, ,cC1121F
+Gui, Font, s10 c080808,, Segoe UI Bold
 Gui, Add, Edit, x24 y160 w380 h25 -E0x200 +Border vInputCur, %SetingsCur%
+Gui, Color, ,cC1121F
+
+Gui, Font, c080808 s10 Bold
 Gui, Add, Button, x30 y325 w100 h30 gSaveInput, Сохранить
 
 
 Gui, Tab, 4
-Gui, Font, s20 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s20 cC1121F, 9CA3AF, Segoe UI Bold
 Gui, Add, Text, x20 y10 h15, HolyMacro
-Gui, Font, s11 cffffff, 9CA3AF, Segoe UI
+Gui, Font, s12 cC1121F, 9CA3AF, Segoe UI Bold
 
-Gui, Add, Text, x25 y85 w400 h15, Ссылка на вебхук
-Gui, Color, ,1E1E1E
-Gui, Font, s10 1E1E1E,, Segoe UI
-Gui, Add, Edit, x24 y105 w380 h25 -E0x200 +Border vInputWebHook, %WebHookURL%
+Gui, Add, Text, x25 y85 w400 h30, Ссылка на вебхук
+Gui, Color, ,cC1121F
+Gui, Font, s10 c080808,, Segoe UI Bold
+Gui, Add, Edit, x24 y110 w380 h25 -E0x200 +Border vInputWebHook, %WebHookURL%
 Gui, Add, Button, x30 y325 w100 h30 gSaveInput, Сохранить
 
-Gui, Add, CheckBox, x27 y135 w150 h25 vWebHookCheckBox, Включить вебхук
+Gui, Font, s10 cC1121F,, Segoe UI
+Gui, Add, CheckBox, x27 y140 w150 h25 vWebHookCheckBox, Включить вебхук
 ; Gui, Add, CheckBox, x27 y160 w400 h25 vWebHookCheckBoxAlarmEnd, Включить Оповещение о конце работы макроса
 ; Gui, Add, CheckBox, x27 y185 w400 h25 vWebHookCheckBoxMsgTradeStart, Включить Сообщение о начале трейда
 ; Gui, Add, CheckBox, x27 y210 w400 h25 vWebHookCheckBoxMsgTradeEnd, Включить Сообщение о конце трейда
@@ -854,20 +859,16 @@ StartMacro() {
     Gui, 1:Hide
     Gui, Log:Show, NoActivate 
 
-    ; SetTimer, MacroLoop, 1000
     MacroLoop()
 }
 
 StopMacro() {
     global
     isRunning := false
-    SetTimer, MacroLoop, Off
     Gui, Log:Hide
     GuiControl, 1:, StartButton, ▶ ЗАПУСТИТЬ
     GuiControl, 1:+Background4CAF50, StartButton
     Gui, 1:Show
-
-    LogMessage("Конец работы макроса")
 }
 
 SaveInput() {
@@ -1003,7 +1004,7 @@ CreateLogOverlay() {
 }
 
 Discord_SendScreen(WebhookURL, Message := "", Username := "SCMacro", AvatarURL := "") {
-    pBitmap := Gdip_BitmapFromScreen(1) ; 1 = только основной монитор
+    pBitmap := Gdip_BitmapFromScreen(1)
     if !pBitmap {
         Gdip_Shutdown(pToken)
         return false
@@ -1142,7 +1143,6 @@ Discord_EscapeJson(Str) {
 PrepareImageForOCR(pBitmap, Scale := 3) {
     Gdip_GetImageDimensions(pBitmap, w, h)
 
-    ; 1. Сначала увеличиваем оригинал со сглаживанием (режим 7), чтобы края букв стали плавными
     NewWidth := Round(w * Scale)
     NewHeight := Round(h * Scale)
 
@@ -1425,7 +1425,7 @@ SearchNotification() {
     if (!isRunning || !isChecking)
         return false
 
-    ImagePath := "C:\HolyMacro\SearchImg\Trade.png"
+    ImagePath := A_ScriptDir . "\SearchImg\Trade.png"
     X1 := 745, Y1 := 420, X2 := 1165, Y2 := 470
 
     ImageSearch, FoundX, FoundY, 0, 0, A_ScreenWidth, A_ScreenHeight, *30 %ImagePath%
@@ -1448,6 +1448,8 @@ SearchNotification() {
             LogMessage("Неизвестное уведомление, продолжаем поиск...")
             return false
         }
+    }else {
+        LogMessage(ErrorLevel)
     }
     return false
 }
@@ -1509,7 +1511,7 @@ TradeVerification() {
         if (!isRunning || !isTradeRunning)
             return false
 
-        ImagePath := "C:\HolyMacro\SearchImg\gog.png"
+        ImagePath := A_ScriptDir . "\SearchImg\gog.png"
         X1 := 315, Y1 := 535, X2 := 915, Y2 := 850
 
         ImageSearch, FoundX, FoundY, X1, Y1, X2, Y2, *30 %ImagePath%
@@ -1545,8 +1547,8 @@ CalculatingSumItem(itemStr, section := "Selected") {
 
 CalculatingSumItems(Lang := "ru") {
     global isRunning, isTradeRunning
-    ; if (!isRunning || !isTradeRunning)
-    ;     return 0
+    if (!isRunning || !isTradeRunning)
+        return 0
 
     X1 := 0, Y1 := 605, X2 := 273, Y2 := 870
     Scale := 3
@@ -1558,50 +1560,34 @@ CalculatingSumItems(Lang := "ru") {
 
     TempFile := A_ScriptDir . "\lib\OCR\CalculatingSumItemsLastScreen.png"
     GrandTotal := 0
-    Sleep, 5000
 
-    Loop, 1 {
-        ; if (!isRunning || !isTradeRunning)
-        ;     return 0
+    pBitmap := Gdip_BitmapFromScreen(X1 . "|" . Y1 . "|" . Width . "|" . Height)
+    pScaledBitmap := PrepareImageForOCR(pBitmap, Scale)
+    Gdip_DisposeImage(pBitmap)
 
-        pBitmap := Gdip_BitmapFromScreen(X1 . "|" . Y1 . "|" . Width . "|" . Height)
+    Gdip_SaveBitmapToFile(pScaledBitmap, TempFile)
+    Gdip_DisposeImage(pScaledBitmap)
 
-        pScaledBitmap := PrepareImageForOCR(pBitmap, Scale)
-        Gdip_DisposeImage(pBitmap)
+    RecognizedText := ocr(TempFile, Lang)
 
-        Gdip_SaveBitmapToFile(pScaledBitmap, TempFile)
-        Gdip_DisposeImage(pScaledBitmap)
+    TrimRecognizedText := Trim(RecognizedText, " `t`r`n")
+    CurrentTotal := 0
 
-        RecognizedText := ocr(TempFile, Lang)
-        ; FileDelete, %TempFile%
+    Loop, Parse, TrimRecognizedText, `n, `r
+    {
+        Line := CleanOCRText(A_LoopField)
+        if (Line = "")
+            continue
 
-        TrimRecognizedText := Trim(RecognizedText, " `t`r`n")
+        ItemSum := CalculatingSumItem(Line)
+        LogMessage(Line . " Итоговая сумма: " . ItemSum)
 
-        CurrentTotal := 0
-        FoundAny := false
-
-        Loop, Parse, TrimRecognizedText, `n, `r
-        {
-            Line := CleanOCRText(A_LoopField)
-            if (Line = "")
-                continue
-
-            ItemSum := CalculatingSumItem(Line)
-            LogMessage(Line . " Итоговая сумма: " . ItemSum)
-
-            if (ItemSum > 0) {
-                CurrentTotal += ItemSum
-                FoundAny := true
-            }
+        if (ItemSum > 0) {
+            CurrentTotal += ItemSum
         }
-
-        if (FoundAny) {
-            GrandTotal := CurrentTotal
-            break
-        }
-        Sleep, 300
     }
 
+    GrandTotal := CurrentTotal
     LogMessage("Итоговая сумма сделки: " . GrandTotal)
     
     return GrandTotal
@@ -1683,8 +1669,9 @@ tradeBot() {
             return
         }
 
-        if (A_TickCount - TradeStartTime > 90000) {
+        if (A_TickCount - TradeStartTime > 120000) {
             LogMessage("Превышено время ожидания сделки (90 сек)")
+            Send, {Esc}
             Send, {Esc}
             Sleep, 500
             if (WebHookCheckBoxScreenshotTrade == 1) {
@@ -1695,7 +1682,6 @@ tradeBot() {
         }
 
         if (State = "IDLE") {
-            Sleep, 4000
             State := "FIRST_CALC"
         } 
         else if (State = "FIRST_CALC") {
@@ -1708,12 +1694,14 @@ tradeBot() {
             }
         } 
         else if (State = "WAIT_PLAYER") {
-            if (!WaitForTradeVerification(3000)) {
+            if (!TradeVerification()) {
+                Sleep, 100
                 continue
             }
 
+            Sleep, 1000
             NewPrice := CalculatingSumItems()
-            
+
             if (NewPrice != CurrentPrice) {
                 LogMessage("Сумма изменилась (" . CurrentPrice . " -> " . NewPrice . "), обновляю цену")
                 CurrentPrice := NewPrice
@@ -1727,7 +1715,22 @@ tradeBot() {
             if (CurrentPrice > 0 && TradeVerification()) {
                 Click, 600, 500
                 Sleep, 500
-                
+                if (TradeVerification()) {
+                    NewPrice1 := CalculatingSumItems()
+                    if (NewPrice1 != CurrentPrice) {
+                        LogMessage("Сумма изменилась (" . CurrentPrice . " -> " . NewPrice1 . "), обновляю цену")
+                        CurrentPrice := NewPrice1
+                        if (CurrentPrice > 0) {
+                            EnterPrice(CurrentPrice)
+                        }
+                        Sleep, 500
+                        continue
+                    }
+                    Sleep, 500
+                    Click, 600, 500
+                }else{
+                    Continue
+                }
                 st := TradeStatus()
                 if (WebHookCheckBoxScreenshotTrade == 1) {
                     if (st == 1) {
@@ -1806,9 +1809,8 @@ MacroLoop() {
         }
 
         
-    }else {
-
     }
+    LogMessage("Конец работы макроса")
 }
 
 
