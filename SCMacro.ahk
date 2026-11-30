@@ -10,19 +10,28 @@ global version := "1.0"
 #Include %A_ScriptDir%\lib\Gdip_ImageSearch.ahk
 #Include %A_ScriptDir%\lib\OCR\OCR.ahk
 
-IconsPath := A_ScriptDir . "\icons"
-
+; if not A_IsAdmin
+; {
+;     RunArgs := ""
+;     for _, Arg in A_Args
+;         RunArgs .= " """ . Arg . """"
+;     Run *RunAs "%A_ScriptFullPath%"%RunArgs%
+;     ExitApp
+; }
 
 global delayLoop := 1000
 
 global isRunning := false
 global isTradeRunning := false
 global isChecking := false
+global isPaused := false
 global discordLink := "https://discord.gg/AKUtsqddVX"
 global funpayLink := "https://funpay.com/users/20494621/"
 
 global SetingsMsg := ""
 global SetingsCur := 0
+global PostTradeWaitEnable := 1    ; 1 — ждать новое предложение после сделки, 0 — сразу продолжать поиск
+global PostTradeWaitSec := 30      ; сколько секунд ждать после трейда (0 — не ждать)
 
 global WebhookURL := ""
 global WebHookCheckBox := 0
@@ -41,7 +50,7 @@ global TradeW := 280
 global TradeH := 335
 
 ; --- Параметры и зоны трейда (1920x1080) ---
-global TradeTimeoutMs := 20000
+global TradeTimeoutMs := 300000
 global MaxReprice := 3
 global PriceFieldX1 := 693
 global PriceFieldY1 := 140
@@ -60,6 +69,8 @@ global TradeStatusCacheResult := 2
 
 global DryRun := 0
 global VerifyPriceField := 0
+global PrepMaskNative := false  ; false — исходный порядок апскейла (пиксели как раньше); true — маска до апскейла
+global PrepUseNativeMask := true ; нативный (машинный код x64) цикл маски; false — AHK-фолбэк
 global isWorkerActive := false
 global NotifyLast := 0
 global TitleDragHeight := 56
@@ -109,6 +120,18 @@ if (A_Args.Length() >= 1 && A_Args[1] = "/trade-status") {
     ExitApp
 }
 
+if (A_Args.Length() >= 1 && A_Args[1] = "/bench-lot") {
+    Quiet := false
+    Loop, % A_Args.Length() {
+        if (A_Args[A_Index] = "quiet")
+            Quiet := true
+    }
+    BenchSrc := (A_Args.Length() >= 2 && A_Args[2] != "quiet" ? A_Args[2] : "")
+    BenchIters := (A_Args.Length() >= 3 && A_Args[3] != "quiet" ? A_Args[3] + 0 : 5)
+    BenchLot(BenchSrc, BenchIters, Quiet)
+    ExitApp
+}
+
 SysGet, screenWidth, 0
 SysGet, screenHeight, 1
 if (screenWidth != 1920 || screenHeight != 1080) {
@@ -155,32 +178,32 @@ Gui, Add, Progress, x34 y106 w280 h52 c1E1E1E, 100
 Gui, Add, Progress, x324 y106 w280 h52 c1E1E1E, 100
 Gui, Add, Progress, x34 y192 w280 h52 c1E1E1E, 100
 Gui, Add, Progress, x324 y192 w280 h52 c1E1E1E, 100
-Gui, Add, Progress, x34 y278 w280 h52 c1E1E1E, 100
-Gui, Add, Progress, x324 y278 w280 h52 c1E1E1E, 100
+; Gui, Add, Progress, x34 y278 w280 h52 c1E1E1E, 100
+; Gui, Add, Progress, x324 y278 w280 h52 c1E1E1E, 100
 
 Gui, Font, s10 bold cE5E7EB, Segoe UI
 Gui, Add, Text, x48 y114 w250 h18 +BackgroundTrans, Крафт
 Gui, Add, Text, x338 y114 w250 h18 +BackgroundTrans, Мякоть и трава
-Gui, Add, Text, x48 y200 w250 h18 +BackgroundTrans, Протоартефакты
-Gui, Add, Text, x338 y200 w250 h18 +BackgroundTrans, Сезонные ящики
-Gui, Add, Text, x48 y286 w250 h18 +BackgroundTrans, Инструменты и запчасти
-Gui, Add, Text, x338 y286 w250 h18 +BackgroundTrans, Подарки и кейсы
+; Gui, Add, Text, x48 y286 w250 h18 +BackgroundTrans, Протоартефакты
+; Gui, Add, Text, x338 y286 w250 h18 +BackgroundTrans, Сезонные ящики
+Gui, Add, Text, x48 y200 w250 h18 +BackgroundTrans, Инструменты и запчасти
+Gui, Add, Text, x338 y200 w250 h18 +BackgroundTrans, Подарки и кейсы
 
 Gui, Font, s8 normal c6B7280, Segoe UI
 Gui, Add, Text, x48 y133 w250 h16 +BackgroundTrans, еда · реагенты · дроп
 Gui, Add, Text, x338 y133 w250 h16 +BackgroundTrans, мякоть · минералы · трава
-Gui, Add, Text, x48 y219 w250 h16 +BackgroundTrans, протоартефакты · фрагменты
-Gui, Add, Text, x338 y219 w250 h16 +BackgroundTrans, сезонные контейнеры
-Gui, Add, Text, x48 y305 w250 h16 +BackgroundTrans, запчасти · компоненты
-Gui, Add, Text, x338 y305 w250 h16 +BackgroundTrans, подарки · кейсы
+; Gui, Add, Text, x48 y219 w250 h16 +BackgroundTrans, протоартефакты · фрагменты
+; Gui, Add, Text, x338 y219 w250 h16 +BackgroundTrans, сезонные контейнеры
+Gui, Add, Text, x48 y219 w250 h16 +BackgroundTrans, запчасти · компоненты
+Gui, Add, Text, x338 y219 w250 h16 +BackgroundTrans, подарки · кейсы
 
 Gui, Font, s9, Segoe UI
 Gui, Add, Button, x34 y162 w120 h26 gOpenSetingsWindowCraft, Настроить
 Gui, Add, Button, x324 y162 w120 h26 gOpenSetingsWindowGrass, Настроить
-Gui, Add, Button, x34 y248 w120 h26 gOpenSetingsWindowProtoartifacts, Настроить
-Gui, Add, Button, x324 y248 w120 h26 gOpenSetingsWindowSeasonBox, Настроить
-Gui, Add, Button, x34 y334 w120 h26 gOpenSetingsWindowTools, Настроить
-Gui, Add, Button, x324 y334 w120 h26 gOpenSetingsWindowGifts, Настроить
+; Gui, Add, Button, x34 y248 w120 h26 gOpenSetingsWindowProtoartifacts, Настроить
+; Gui, Add, Button, x324 y248 w120 h26 gOpenSetingsWindowSeasonBox, Настроить
+Gui, Add, Button, x34 y248 w120 h26 gOpenSetingsWindowTools, Настроить
+Gui, Add, Button, x324 y248 w120 h26 gOpenSetingsWindowGifts, Настроить
 
 
 GetSavedPrice(itemName, ByRef isChecked, defaultVal := "0") {
@@ -502,7 +525,7 @@ OpenSetingsWindowGrass() {
     g1.Push(Object("name", "Мякоть солевика"))
     g1.Push(Object("name", "Мякоть мятноплода"))
     g1.Push(Object("name", "Мякоть сластены"))
-    g1.Push(Object("name", "Мякоть спиртеня"))
+    g1.Push(Object("name", "Мякоть спиртня"))
     g1.Push(Object("name", "Мякоть куборбуза"))
     g1.Push(Object("name", "Мякоть лимонника"))
 
@@ -745,10 +768,20 @@ Gui, Font, s10 c1F2937, Segoe UI
 Gui, Add, Edit, x34 y130 w560 h26 -E0x200 +Border vInputMsg, %SetingsMsg%
 GuiControl, +Limit, InputMsg
 
+; Gui, Font, s9 bold c9CA3AF, Segoe UI
+; Gui, Add, Text, x34 y176 w560 h16 +BackgroundTrans, ЛИМИТ ДЕНЕГ НА СДЕЛКУ (0 — без ограничения)
+; Gui, Font, s10 c1F2937, Segoe UI
+; Gui, Add, Edit, x34 y196 w180 h26 -E0x200 +Border vInputCur, %SetingsCur%
+
 Gui, Font, s9 bold c9CA3AF, Segoe UI
-Gui, Add, Text, x34 y176 w560 h16 +BackgroundTrans, ЛИМИТ ДЕНЕГ НА СДЕЛКУ (0 — без ограничения)
+Gui, Add, Text, x34 y242 w560 h16 +BackgroundTrans, ОЖИДАНИЕ ПОСЛЕ ТРЕЙДА (0 — не ждать)
+Gui, Font, s10 c9CA3AF, Segoe UI
+Gui, Add, CheckBox, x36 y268 w200 h22 +BackgroundTrans vPostTradeWaitEnable, Ждать новое предложение
 Gui, Font, s10 c1F2937, Segoe UI
-Gui, Add, Edit, x34 y196 w180 h26 -E0x200 +Border vInputCur, %SetingsCur%
+Gui, Add, Edit, x246 y266 w70 h26 -E0x200 +Border vInputPostTradeWait, %PostTradeWaitSec%
+Gui, Font, s9 c9CA3AF, Segoe UI
+Gui, Add, Text, x326 y270 w60 h18 +BackgroundTrans, сек
+Gui, Font, s8 normal c6B7280, Segoe UI
 
 Gui, Font, s10 bold, Segoe UI
 Gui, Add, Button, x34 y360 w150 h32 gSaveInput, Сохранить
@@ -786,8 +819,12 @@ CloseGui() {
 
 ~F3::
 if (isRunning) {
-    StopMacro()
+    if (isPaused)
+        ResumeMacro()
+    else
+        PauseMacro()
 }
+return
 
 
 WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
@@ -824,9 +861,16 @@ MinimizeGui() {
 StartMacro() {
     global
     static overlayCreated := false
+    if (isRunning) {          ; макрос уже запущен — кнопка работает как пауза/продолжение
+        if (isPaused)
+            ResumeMacro()
+        else
+            PauseMacro()
+        return
+    }
     if (isWorkerActive) {
         Loop, 50 {
-            Sleep, 200
+            Sleep, 100
             if (!isWorkerActive)
                 break
         }
@@ -850,15 +894,30 @@ StartMacro() {
     MacroLoop()
 }
 
-StopMacro() {
+PauseMacro() {
     global
-    isRunning := false
-    isTradeRunning := false
+    if (!isRunning || isPaused)
+        return
+    isPaused := true
     isChecking := false
+    LogMessage("Пауза", false)
     Gui, Log:Hide
-    GuiControl, 1:, StartButton, ▶ ЗАПУСТИТЬ
+    GuiControl, 1:, StartButton, ▶ ПРОДОЛЖИТЬ
     GuiControl, 1:+Background4CAF50, StartButton
     Gui, 1:Show
+}
+
+ResumeMacro() {
+    global
+    if (!isRunning || !isPaused)
+        return
+    isPaused := false
+    isChecking := true
+    LogMessage("Продолжаю поиск трейда", false)
+    Gui, 1:Hide
+    GuiControl, 1:, StartButton, ⏸ ПАУЗА
+    GuiControl, 1:+BackgroundFF5555, StartButton
+    Gui, Log:Show, NoActivate
 }
 
 SaveInput() {
@@ -868,11 +927,16 @@ SaveInput() {
     global WebHookCheckBoxMsgTradeStart
     global WebHookCheckBoxMsgTradeEnd
     global WebHookCheckBoxScreenshotTrade
+    global PostTradeWaitSec, PostTradeWaitEnable
 
     GuiControlGet, SetingsMsg,, InputMsg
     SetingsMsg := Trim(SetingsMsg)
     GuiControlGet, SetingsCur,, InputCur
     SetingsCur := Trim(SetingsCur)
+    GuiControlGet, PostTradeWaitSec,, InputPostTradeWait
+    PostTradeWaitSec := Trim(PostTradeWaitSec)
+    GuiControlGet, PostTradeWaitEnable,, PostTradeWaitEnable
+    PostTradeWaitEnable := PostTradeWaitEnable ? 1 : 0
     GuiControlGet, WebHookURL,, InputWebHook
     WebHookURL := Trim(WebHookURL)
 
@@ -886,6 +950,8 @@ SaveInput() {
     if (!FileExist(ConfigFile)) {
         IniWrite, %A_Space%, %ConfigFile%, Settings, Message
         IniWrite, 0, %ConfigFile%, Settings, Canspend
+        IniWrite, 30, %ConfigFile%, Settings, PostTradeWait
+        IniWrite, 1, %ConfigFile%, Settings, PostTradeWaitEnable
         IniWrite, %A_Space%, %ConfigFile%, WebHook, DiscordWebHookURL
         IniWrite, False, %ConfigFile%, WebHook, WebHookEnable
         IniWrite, False, %ConfigFile%, WebHook, WebHookAlarmEnd
@@ -921,6 +987,19 @@ SaveInput() {
     }
     IniWrite, %SetingsCur%, %ConfigFile%, Settings, Canspend
 
+    if PostTradeWaitSec is not integer
+    {
+        MsgBox, 16, Ошибка, В поле "Ожидание после трейда" должно быть целое число секунд!
+        return
+    }
+    if (PostTradeWaitSec + 0 < 0 || PostTradeWaitSec + 0 > 600)
+    {
+        MsgBox, 16, Ошибка, Ожидание после трейда: допустимо от 0 до 600 секунд!
+        return
+    }
+    IniWrite, %PostTradeWaitSec%, %ConfigFile%, Settings, PostTradeWait
+    IniWrite, %PostTradeWaitEnable%, %ConfigFile%, Settings, PostTradeWaitEnable
+
     IniWrite, %WebHookCheckBox%, %ConfigFile%, WebHook, WebHookEnable
     IniWrite, %WebHookCheckBoxAlarmEnd%, %ConfigFile%, WebHook, WebHookAlarmEnd
     IniWrite, %WebHookCheckBoxMsgTradeStart%, %ConfigFile%, WebHook, WebHookMsgTradeStart
@@ -932,6 +1011,7 @@ SaveInput() {
 LoadInput() {
     global SetingsMsg, SetingsCur, WebHookURL
     global WebHookCheckBox, WebHookCheckBoxAlarmEnd, WebHookCheckBoxMsgTradeStart, WebHookCheckBoxMsgTradeEnd, WebHookCheckBoxScreenshotTrade, DryRun, VerifyPriceField
+    global PostTradeWaitSec, PostTradeWaitEnable
 
     ConfigFile := A_ScriptDir . "\config\macro_settings.ini"
 
@@ -941,6 +1021,8 @@ LoadInput() {
 
     IniRead, SetingsMsg, %ConfigFile%, Settings, Message, %A_Space%
     IniRead, SetingsCur, %ConfigFile%, Settings, Canspend, 0
+    IniRead, PostTradeWaitSec, %ConfigFile%, Settings, PostTradeWait, 30
+    IniRead, PostTradeWaitEnable, %ConfigFile%, Settings, PostTradeWaitEnable, 1
     IniRead, WebHookURL, %ConfigFile%, WebHook, DiscordWebHookURL, %A_Space%
     IniRead, WebHookCheckBox, %ConfigFile%, WebHook, WebHookEnable, 0
     IniRead, WebHookCheckBoxAlarmEnd, %ConfigFile%, WebHook, WebHookAlarmEnd, 0
@@ -952,6 +1034,8 @@ LoadInput() {
 
     GuiControl,, InputMsg, %SetingsMsg%
     GuiControl,, InputCur, %SetingsCur%
+    GuiControl,, InputPostTradeWait, %PostTradeWaitSec%
+    GuiControl,, PostTradeWaitEnable, %PostTradeWaitEnable%
     GuiControl,, InputWebHook, %WebHookURL%
     GuiControl,, WebHookCheckBox, %WebHookCheckBox%
     GuiControl,, WebHookCheckBoxAlarmEnd, %WebHookCheckBoxAlarmEnd%
@@ -962,7 +1046,7 @@ LoadInput() {
 }
 
 
-LogMessage(TextToLog) {
+LogMessage(TextToLog, SendWebhook := true) {
     global LogTextData, MaxLogLines, hLogBox
     FormatTime, CurrentTime,, [HH:mm:ss]
     FullLine := CurrentTime " " TextToLog
@@ -986,7 +1070,9 @@ LogMessage(TextToLog) {
     if (hLogBox)
         GuiControl, Log:, %hLogBox%, %LogTextData%
 
-    NotifyDiscord(TextToLog)
+    ; служебные повторы (например «Поиск трейда...») в вебхук не отправляем
+    if (SendWebhook)
+        NotifyDiscord(TextToLog)
 
 }
 
@@ -1018,9 +1104,8 @@ Discord_SendScreen(WebhookURL, Message := "", Username := "SCMacro", AvatarURL :
     global DryRun
     if (DryRun || WebhookURL = "" || !InStr(WebhookURL, "http"))
         return false
-    Target := "hwnd:" . WinExist("ahk_exe stalzone.exe")
-    if (Target = "hwnd:0")
-        Target := 1
+    hwndGame := GameWinHwnd()
+    Target := hwndGame ? "hwnd:" . hwndGame : 1
     pBitmap := Gdip_BitmapFromScreen(Target)
     if (pBitmap < 1)
         return false
@@ -1168,64 +1253,218 @@ Discord_EscapeJson(Str) {
 }
 
 
+; ---------- Маска зоны лота: черный текст по белому фону ----------
+; Таблицы допусков каналов: бит i = «значение канала попадает в допуск цвета i».
+; Пересечение трех таблиц (R & G & B) точно повторяет прежнюю проверку 7 цветов с Tolerance 60.
+MaskBuildTables(ByRef T1, ByRef T2, ByRef T3, ByRef p1, ByRef p2, ByRef p3) {
+    static Ranges := "133,253,107,227,25,145|127,247,12,132,21,141|111,231,28,148,88,208|48,168,44,164,115,235|118,238,118,238,118,238|26,146,105,225,26,146|88,208,88,208,88,208"
+
+    VarSetCapacity(T1, 1024, 0), VarSetCapacity(T2, 1024, 0), VarSetCapacity(T3, 1024, 0)
+    Loop, 256 {
+        v := A_Index - 1
+        m1 := 0, m2 := 0, m3 := 0, bit := 1
+        for _, rng in StrSplit(Ranges, "|") {
+            r := StrSplit(rng, ",")
+            if (v >= r[1] && v <= r[2])
+                m1 |= bit
+            if (v >= r[3] && v <= r[4])
+                m2 |= bit
+            if (v >= r[5] && v <= r[6])
+                m3 |= bit
+            bit += bit
+        }
+        NumPut(m1, T1, v * 4, "UInt"), NumPut(m2, T2, v * 4, "UInt"), NumPut(m3, T3, v * 4, "UInt")
+    }
+    p1 := &T1, p2 := &T2, p3 := &T3
+    return true
+}
+
+BytesPut32(ByRef B, off, val) {
+    B[off + 1] := val & 0xFF
+    B[off + 2] := (val >> 8) & 0xFF
+    B[off + 3] := (val >> 16) & 0xFF
+    B[off + 4] := (val >> 24) & 0xFF
+}
+
+BytesPutPtr(ByRef B, ptr) {
+    Loop, 8
+        B.Push((ptr >> (8 * (A_Index - 1))) & 0xFF)
+}
+
+; Машинный код маски (x64): Mask(scan0, stride, w, h). 15 инструкций на пиксель.
+MaskBuildCode(w, pR, pG, pB) {
+    static CodeBuf := 0
+
+    if (A_PtrSize != 8 || w <= 0)
+        return 0
+
+    B := []
+    B.Push(0x53, 0x56, 0x57, 0x55)                      ; push rbx, rsi, rdi, rbp
+    B.Push(0x49, 0x89, 0xCA)                            ; mov r10, rcx        p = scan0
+    B.Push(0x41, 0x89, 0xD3)                            ; mov r11d, edx       stride
+    B.Push(0x45, 0x85, 0xC9)                            ; test r9d, r9d       h
+    jlePos := B.Length()
+    B.Push(0x0F, 0x8E, 0, 0, 0, 0)                      ; jle done
+    rifR := B.Length()
+    B.Push(0x48, 0x8B, 0x35, 0, 0, 0, 0)                ; mov rsi, [rip+disp] таблица R
+    rifG := B.Length()
+    B.Push(0x48, 0x8B, 0x3D, 0, 0, 0, 0)                ; mov rdi, [rip+disp] таблица G
+    rifB := B.Length()
+    B.Push(0x48, 0x8B, 0x1D, 0, 0, 0, 0)                ; mov rbx, [rip+disp] таблица B
+    rowPos := B.Length()
+    B.Push(0xBD, w & 0xFF, (w >> 8) & 0xFF, (w >> 16) & 0xFF, (w >> 24) & 0xFF)   ; mov ebp, w
+    pixPos := B.Length()
+    B.Push(0x41, 0x0F, 0xB6, 0x02)                      ; movzx eax, byte [r10]     b
+    B.Push(0x41, 0x0F, 0xB6, 0x4A, 0x01)                ; movzx ecx, byte [r10+1]   g
+    B.Push(0x41, 0x0F, 0xB6, 0x52, 0x02)                ; movzx edx, byte [r10+2]   r
+    B.Push(0x8B, 0x04, 0x83)                            ; mov eax, [rbx+rax*4]
+    B.Push(0x23, 0x04, 0x96)                            ; and eax, [rsi+rdx*4]
+    B.Push(0x23, 0x04, 0x8F)                            ; and eax, [rdi+rcx*4]
+    B.Push(0xF7, 0xD8, 0x19, 0xC0)                      ; neg eax / sbb eax, eax
+    B.Push(0xF7, 0xD0)                                  ; not eax
+    B.Push(0x0D, 0x00, 0x00, 0x00, 0xFF)                ; or eax, 0xFF000000
+    B.Push(0x41, 0x89, 0x02)                            ; mov [r10], eax
+    B.Push(0x49, 0x83, 0xC2, 0x04)                      ; add r10, 4
+    B.Push(0x48, 0xFF, 0xCD)                            ; dec rbp
+    jnzPos := B.Length()
+    B.Push(0x75, 0)                                     ; jnz pixelLoop
+    B.Push(0x4D, 0x01, 0xDA)                            ; add r10, r11
+    dw := w * 4
+    B.Push(0x49, 0x81, 0xEA, dw & 0xFF, (dw >> 8) & 0xFF, (dw >> 16) & 0xFF, (dw >> 24) & 0xFF)   ; sub r10, 4*w
+    B.Push(0x41, 0xFF, 0xC9)                            ; dec r9d
+    jnzRowPos := B.Length()
+    B.Push(0x75, 0)                                     ; jnz rowLoop
+    donePos := B.Length()
+    B.Push(0x5D, 0x5F, 0x5E, 0x5B, 0xC3)                ; pop rbp, rdi, rsi, rbx / ret
+
+    dataPos := B.Length()                               ; указатели на таблицы каналов
+    BytesPutPtr(B, pR)
+    BytesPutPtr(B, pG)
+    BytesPutPtr(B, pB)
+
+    BytesPut32(B, jlePos + 2, donePos - (jlePos + 6))
+    BytesPut32(B, rifR + 3, dataPos - (rifR + 7))
+    BytesPut32(B, rifG + 3, dataPos + 8 - (rifG + 7))
+    BytesPut32(B, rifB + 3, dataPos + 16 - (rifB + 7))
+    B[jnzPos + 2] := (pixPos - (jnzPos + 2)) & 0xFF
+    B[jnzRowPos + 2] := (rowPos - (jnzRowPos + 2)) & 0xFF
+
+    n := B.Length()
+    VarSetCapacity(CodeBuf, n, 0)
+    Loop, %n%
+        NumPut(B[A_Index], CodeBuf, A_Index - 1, "UChar")
+    DllCall("VirtualProtect", "Ptr", &CodeBuf, "Ptr", n, "UInt", 0x40, "UInt*", 0)
+    return &CodeBuf
+}
+
+; Точный AHK-фолбэк (32-битный AHK или PrepUseNativeMask := false): исходная проверка 7 цветов.
+MaskPixelsAHK(Scan0, Stride, w, h) {
+    static Black := 0xFF000000, White := 0xFFFFFFFF
+
+    Loop, %h% {
+        row := Scan0 + (A_Index - 1) * Stride
+        off := 0
+        Loop, %w% {
+            b := NumGet(row + off, "UChar")
+            g := NumGet(row + off + 1, "UChar")
+            r := NumGet(row + off + 2, "UChar")
+            isText := 0
+            if (r < 80 && g < 80 && b < 80)
+                isText := 0
+            else if (r >= 133 && r <= 253 && g >= 107 && g <= 227 && b >= 25 && b <= 145)
+                isText := 1
+            else if (r >= 127 && r <= 247 && g >= 12 && g <= 132 && b >= 21 && b <= 141)
+                isText := 1
+            else if (r >= 111 && r <= 231 && g >= 28 && g <= 148 && b >= 88 && b <= 208)
+                isText := 1
+            else if (r >= 48 && r <= 168 && g >= 44 && g <= 164 && b >= 115 && b <= 235)
+                isText := 1
+            else if (r >= 118 && r <= 238 && g >= 118 && g <= 238 && b >= 118 && b <= 238)
+                isText := 1
+            else if (r >= 26 && r <= 146 && g >= 105 && g <= 225 && b >= 26 && b <= 146)
+                isText := 1
+            else if (r >= 88 && r <= 208 && g >= 88 && g <= 208 && b >= 88 && b <= 208)
+                isText := 1
+            NumPut(isText ? Black : White, row + off, "UInt")
+            off += 4
+        }
+    }
+}
+
+MaskPixelsToBinary(pBitmap, w, h) {
+    global PrepUseNativeMask
+    static Ready := false, T1 := 0, T2 := 0, T3 := 0, p1 := 0, p2 := 0, p3 := 0
+    static Code := 0, CodeW := -1
+
+    if (w <= 0 || h <= 0)
+        return false
+
+    if (Gdip_LockBits(pBitmap, 0, 0, w, h, Stride, Scan0, BitmapData))
+        return false
+
+    if (A_PtrSize = 8 && PrepUseNativeMask) {
+        if (!Ready)
+            Ready := MaskBuildTables(T1, T2, T3, p1, p2, p3)
+        if (CodeW != w) {
+            Code := MaskBuildCode(w, p1, p2, p3)
+            CodeW := Code ? w : -1
+        }
+        if (Code)
+            DllCall(Code, "Ptr", Scan0, "Int", Stride, "Int", w, "Int", h)
+        else
+            MaskPixelsAHK(Scan0, Stride, w, h)
+    } else {
+        MaskPixelsAHK(Scan0, Stride, w, h)
+    }
+
+    Gdip_UnlockBits(pBitmap, BitmapData)
+    return true
+}
+
+
+
+; Порядок подготовки по умолчанию — как раньше (HighQualityBicubic-апскейл, затем маска):
+; так пиксели совпадают с исходным кодом, меняется только скорость маски.
+; PrepMaskNative := true — маска сначала в нативном разрешении (в 9 раз меньше пикселей),
+; затем NearestNeighbor-апскейл: ещё быстрее, но пиксели бинарной маски чуть другие.
 PrepareImageForOCR(pBitmap, Scale := 3) {
+    global PrepMaskNative
+
     Gdip_GetImageDimensions(pBitmap, w, h)
+    if (w <= 0 || h <= 0)
+        return 0
 
     NewWidth := Round(w * Scale)
     NewHeight := Round(h * Scale)
 
+    if (PrepMaskNative) {
+        pMask := Gdip_CloneBitmapArea(pBitmap, 0, 0, w, h)
+        if (pMask < 1)
+            return 0
+        MaskPixelsToBinary(pMask, w, h)
+
+        pScaled := Gdip_CreateBitmap(NewWidth, NewHeight)
+        if (pScaled < 1) {
+            Gdip_DisposeImage(pMask)
+            return 0
+        }
+        G := Gdip_GraphicsFromImage(pScaled)
+        Gdip_SetInterpolationMode(G, 5) ; NearestNeighbor — бинарную маску не размывает
+        Gdip_DrawImage(G, pMask, 0, 0, NewWidth, NewHeight, 0, 0, w, h)
+        Gdip_DeleteGraphics(G)
+        Gdip_DisposeImage(pMask)
+        return pScaled
+    }
+
     pScaled := Gdip_CreateBitmap(NewWidth, NewHeight)
+    if (pScaled < 1)
+        return 0
     G := Gdip_GraphicsFromImage(pScaled)
     Gdip_SetInterpolationMode(G, 7) ; HighQualityBicubic
     Gdip_DrawImage(G, pBitmap, 0, 0, NewWidth, NewHeight, 0, 0, w, h)
     Gdip_DeleteGraphics(G)
 
-    TargetColors := [0xC1A755  ; Желтый (Янтарная полынь)
-                   , 0xBB4851  ; Красный (Чертоцвет)
-                   , 0xAB5894  ; Фиолетовый (Гнозис)
-                   , 0x6C68AF  ; Синий (Водонос)
-                   , 0xB2B2B2  ; Белый (Бледнолист)
-                   , 0x56A556   ; Зеленый (Кислотная крапива)
-                   , 0x949494] 
-
-    Tolerance := 60
-
-    Gdip_LockBits(pScaled, 0, 0, NewWidth, NewHeight, Stride, Scan0, BitmapData)
-
-    Loop, %NewHeight% {
-        y := A_Index - 1
-        Loop, %NewWidth% {
-            x := A_Index - 1
-            argb := Gdip_GetLockBitPixel(Scan0, x, y, Stride)
-
-            r := (argb >> 16) & 0xFF
-            g := (argb >> 8) & 0xFF
-            b := argb & 0xFF
-
-            ; Отсекаем черную обводку и темные тени
-            if (r < 80 && g < 80 && b < 80) {
-                Gdip_SetLockBitPixel(0xFFFFFFFF, Scan0, x, y, Stride)
-                continue
-            }
-
-            isText := false
-            for _, col in TargetColors {
-                tr := (col >> 16) & 0xFF
-                tg := (col >> 8) & 0xFF
-                tb := col & 0xFF
-
-                if (Abs(r - tr) <= Tolerance && Abs(g - tg) <= Tolerance && Abs(b - tb) <= Tolerance) {
-                    isText := true
-                    break
-                }
-            }
-
-            newColor := isText ? 0xFF000000 : 0xFFFFFFFF
-            Gdip_SetLockBitPixel(newColor, Scan0, x, y, Stride)
-        }
-    }
-    Gdip_UnlockBits(pScaled, BitmapData)
-
+    MaskPixelsToBinary(pScaled, NewWidth, NewHeight)
     return pScaled
 }
 
@@ -1308,18 +1547,32 @@ HBitmapFromScreen(X, Y, W, H) {
     return hBM
 }
 
+
 ExitFullScreen() {
-    if (isRunning){
-        if WinExist("ahk_exe stalzone.exe") {
-            WinActivate, ahk_exe stalzone.exe
-            WinGet, Style, Style, ahk_exe stalzone.exe
-            if !(Style & 0xC00000) {
-                Send, {F11}
-                Sleep, 500
-            }
-            WinRestore, ahk_exe stalzone.exe
-        }
+    global isRunning
+    if (!isRunning) {
+        MsgBox, Ошибка: переменная isRunning равна false или не объявлена как global!
+        return
     }
+
+    target := GameWinTitle()
+
+    if (target = "") {
+        MsgBox, Ошибка: окно stalzone.exe или stalzonew.exe не найдено!
+        return
+    }
+
+    WinActivate, %target%
+    WinWaitActive, %target%, , 2 
+
+    WinGet, Style, Style, %target%
+    if !(Style & 0xC00000) {
+        SendInput, {F11 down}
+        Sleep, 50
+        SendInput, {F11 up}
+        Sleep, 200
+    }
+    WinRestore, %target%
 }
 
 NotificationCheck(X1, Y1, X2, Y2, Lang := "ru") {
@@ -1346,7 +1599,7 @@ NotificationCheck(X1, Y1, X2, Y2, Lang := "ru") {
     if (InStr(TrimRecognizedText, "ПРИГЛАШЕНИЕ В МЕЖФРАКЦИОННЫЙ ОТРЯД") || InStr(TrimRecognizedText, "Отряд")) {
         LogMessage("Найдено предложение в отряд")
         ClickInGame(850, 565)
-        Sleep, 1000
+        Sleep, 200
         return 1
     } 
     else if (InStr(TrimRecognizedText, "Торговля")) {
@@ -1357,19 +1610,19 @@ NotificationCheck(X1, Y1, X2, Y2, Lang := "ru") {
     else if (InStr(TrimRecognizedText, "Приглашение в Убежище")) {
         LogMessage("Отклонено приглашение в убежище")
         ClickInGame(1065, 565)
-        Sleep, 1000
+        Sleep, 200
         return 1
     } 
     else if (InStr(TrimRecognizedText, "Поединок")) {
         LogMessage("Отклонено приглашение в поединок")
         ClickInGame(1065, 565)
-        Sleep, 1000
+        Sleep, 200
         return 1
     } 
     else if (InStr(TrimRecognizedText, "Друзья")) {
         LogMessage("Отклонено приглашение в друзья")
         ClickInGame(1065, 565)
-        Sleep, 1000
+        Sleep, 200
         return 1
     }
 
@@ -1466,20 +1719,19 @@ TradeStatusAccept(st, Sig := "", Price := 0) {
             NotifyDiscord("Трейд прошёл", true)
         }
     } else {
-        LogMessage("Трейд отменен")
-        NotifyDiscord("Трейд отменен")
+        LogMessage("Отменяю трейд")
+        NotifyDiscord("Отменяю трейд")
     }
 
     if (!DryRun) {
         ClickInGame(850, 565)
-        Sleep, 700
+        Sleep, 200
     }
 
     TradeStatusReset()
     stopTrade()
 }
 
-; Ожидание статуса сделки. Контракт сохранён: 1 — успех, 0 — отмена, -1 — не дождались.
 TradeStatus(Lang := "ru", TimeoutMs := 30000) {
     global isRunning, isTradeRunning, DryRun
 
@@ -1507,7 +1759,6 @@ TradeStatus(Lang := "ru", TimeoutMs := 30000) {
     return -1
 }
 
-; Диагностика зоны статуса: SCMacro.ahk /trade-status [ms] [quiet]
 TestTradeStatus(TimeoutMs := 15000, Quiet := false) {
     global pToken, TradeStatusX1, TradeStatusY1, TradeStatusX2, TradeStatusY2
 
@@ -1579,8 +1830,8 @@ TestTradeStatus(TimeoutMs := 15000, Quiet := false) {
 
 
 SearchNotification() {
-    global isRunning, isChecking
-    if (!isRunning || !isChecking)
+    global isRunning, isChecking, isPaused
+    if (!isRunning || !isChecking || isPaused)
         return false
 
     ImagePath := A_ScriptDir . "\SearchImg\Trade.png"
@@ -1611,11 +1862,13 @@ SearchNotification() {
 }
 
 EnterInChat(TextToSend) {
-    global isChecking, isRunning, DryRun
+    global isChecking, isRunning, isTradeRunning, isPaused, DryRun
     
-    if (!isChecking || !isRunning)
+    if (!isChecking || !isRunning || isPaused)
         return
-    if (!DryRun && !WinActive("ahk_exe stalzone.exe"))
+    if (isTradeRunning)
+        return
+    if (!DryRun && !IsGameActive())
         return
     Sleep, 200
     SendEvent, {Enter Down}
@@ -1635,7 +1888,7 @@ EnterInChat(TextToSend) {
 }
 
 SearchingTrade() {
-    global isRunning, isChecking, DryRun, SetingsMsg
+    global isRunning, isChecking, isPaused, DryRun, SetingsMsg
 
     ChatTimerFunc := Func("EnterInChat").Bind(SetingsMsg)
     
@@ -1644,18 +1897,18 @@ SearchingTrade() {
     EnterInChat(SetingsMsg)
 
     while (isRunning) {
-        if (!isChecking) {
-            Sleep, 300
+        if (!isChecking || isPaused) {
+            Sleep, 200
             continue
         }
         Sleep, 1000
         if (!isRunning)
             break
-        if (!DryRun && !WinActive("ahk_exe stalzone.exe")) {
+        if (!DryRun && !IsGameActive()) {
             Sleep, 1000
             continue
         }
-        LogMessage("Поиск трейда...")
+        LogMessage("Поиск трейда...", false)
         if (!DryRun)
             Send, {Y}
         SearchNotification()
@@ -1666,8 +1919,8 @@ SearchingTrade() {
 
 
 startSearching() {
-    global isChecking
-    isChecking := true
+    global isChecking, isPaused
+    isChecking := !isPaused
     SearchingTrade()
 }
 
@@ -1679,14 +1932,17 @@ stopSearching() {
 
 leaveSquad() {
     global DryRun
-    Sleep, 500
+    Sleep, 200
     if (DryRun || !ActivateGame())
         return
     SendInput, {Esc}
-    Sleep, 500
+    Sleep, 200
     Click, 605, 245
-    Sleep, 500
+    Sleep, 200
     Click, 850, 595
+    Sleep, 200
+    SendInput, {Esc}
+    Sleep, 200
 }
 
 TestLotFromFile(Path, Region := "", Prepare := 1, Scale := 3, Quiet := false) {
@@ -1955,17 +2211,358 @@ GrabScreen(Out := "", Quiet := false) {
     return true
 }
 
+; Разбор текста OCR в сумму лота (для бенчмарка).
+BenchParseSum(Text, ByRef Sig) {
+    Sig := ""
+    Total := 0
+    Loop, Parse, Text, `n, `r
+    {
+        Line := CleanOCRText(A_LoopField)
+        if (Line = "")
+            continue
+        ItemSum := CalculatingSumItem(Line, ItemName, ItemQty, QtyGuessed)
+        if (ItemSum = "") {
+            Sig .= "ERR(" . Line . ");"
+            continue
+        }
+        Sig .= ItemName . " x " . ItemQty . ";"
+        Total += ItemSum
+    }
+    return Round(Total, 2)
+}
+
+; Сверка двух масок: число черных пикселей и координата первого расхождения.
+MaskCompare(pRef, pTest, w, h) {
+    static Black := 0xFF000000
+
+    E := Gdip_LockBits(pRef, 0, 0, w, h, SR, PR, DR)
+    if (E)
+        return "lock ref E=" . E
+    E := Gdip_LockBits(pTest, 0, 0, w, h, ST, PT, DT)
+    if (E) {
+        Gdip_UnlockBits(pRef, DR)
+        return "lock test E=" . E
+    }
+
+    cRef := 0, cTest := 0, Res := ""
+    Loop, %h% {
+        y := A_Index - 1
+        off := 0
+        Loop, %w% {
+            a := NumGet(PR + y * SR + off, "UInt")
+            b := NumGet(PT + y * ST + off, "UInt")
+            if (a = Black)
+                cRef++
+            if (b = Black)
+                cTest++
+            if (a != b && Res = "")
+                Res := "первое расхождение x=" . (off // 4) . " y=" . y . " ref=" . Format("{:08X}", a) . " test=" . Format("{:08X}", b)
+            off += 4
+        }
+    }
+
+    Gdip_UnlockBits(pRef, DR)
+    Gdip_UnlockBits(pTest, DT)
+    return (Res = "" ? "совпадает, черных " . cRef : Res . ", черных ref=" . cRef . " test=" . cTest)
+}
+
+; Сверка нативной маски с AHK-фолбэком: число черных пикселей и первое расхождение.
+BenchMaskCheck(pSrc, w, h) {
+    global PrepUseNativeMask
+
+    pAHK := Gdip_CloneBitmapArea(pSrc, 0, 0, w, h)
+    pNat := Gdip_CloneBitmapArea(pSrc, 0, 0, w, h)
+    if (pAHK < 1 || pNat < 1)
+        return "нет клона"
+
+    PrepUseNativeMask := false
+    MaskPixelsToBinary(pAHK, w, h)
+    PrepUseNativeMask := true
+    MaskPixelsToBinary(pNat, w, h)
+
+    Res := MaskCompare(pAHK, pNat, w, h)
+    Gdip_DisposeImage(pAHK)
+    Gdip_DisposeImage(pNat)
+    return Res
+}
+
+; Случайный шум для проверки нативной маски на широком диапазоне значений каналов.
+BenchNoiseBitmap(w, h) {
+    pBmp := Gdip_CreateBitmap(w, h)
+    if (pBmp < 1)
+        return 0
+    if (Gdip_LockBits(pBmp, 0, 0, w, h, Stride, Scan0, BD)) {
+        Gdip_DisposeImage(pBmp)
+        return 0
+    }
+    s := 12345
+    Loop, %h% {
+        row := Scan0 + (A_Index - 1) * Stride
+        off := 0
+        Loop, %w% {
+            s := Mod(s * 1103515245 + 12345, 2147483648)
+            NumPut(0xFF000000 | (((s >> 16) & 0xFF) << 16) | (((s >> 8) & 0xFF) << 8) | (s & 0xFF), row + off, "UInt")
+            off += 4
+        }
+    }
+    Gdip_UnlockBits(pBmp, BD)
+    return pBmp
+}
+
+BenchLot(SrcPath := "", Iters := 5, Quiet := false) {
+    global pToken, PrepMaskNative, PrepUseNativeMask
+
+    ReportFile := A_ScriptDir . "\lib\OCR\Bench_report.txt"
+    LogFile := A_ScriptDir . "\lib\OCR\Bench_progress.txt"
+    W := 273, H := 265
+    if (Iters < 1)
+        Iters := 5
+    PrepIters := (Iters < 5 ? 5 : Iters)   ; A_TickCount квантуется ~16 мс, для быстрых путей нужно несколько прогонов
+
+    FileDelete, %LogFile%
+    FileEncoding, UTF-8
+    FileAppend, старт`n, %LogFile%
+
+    pToken := Gdip_Startup()
+    if (!pToken) {
+        MsgBox, 16, BenchLot, Не удалось запустить GDI+.
+        return false
+    }
+
+    pFull := 0
+    if (SrcPath != "") {
+        pFull := Gdip_CreateBitmapFromFile(SrcPath)
+        if (pFull < 1) {
+            Gdip_Shutdown(pToken)
+            Text := "Не удалось открыть изображение: " . SrcPath
+            FileDelete, %ReportFile%
+            FileEncoding, UTF-8
+            FileAppend, %Text%, %ReportFile%
+            if (!Quiet)
+                MsgBox, 16, BenchLot, %Text%
+            return false
+        }
+        FW := Gdip_GetImageWidth(pFull)
+        FH := Gdip_GetImageHeight(pFull)
+        if (FW < W)
+            W := FW
+        if (FH < H)
+            H := FH
+        CY := (FH >= H + 605) ? 605 : 0
+        pSrc := Gdip_CloneBitmapArea(pFull, 0, CY, W, H)
+        Gdip_DisposeImage(pFull)
+        SrcLabel := SrcPath . "  зона 0|" . CY . "|" . W . "|" . H
+    } else {
+        pSrc := Gdip_CreateBitmap(W, H)
+        if (pSrc >= 1) {
+            G := Gdip_GraphicsFromImage(pSrc)
+            Gdip_GraphicsClear(G, 0xFF1E1E1E)
+            Colors := [0xC1A755, 0xBB4851, 0xAB5894, 0x6C68AF, 0xB2B2B2, 0x56A556, 0x949494]
+            y := 8, i := 0
+            while (y < H - 14) {
+                i++
+                Brush := Gdip_BrushCreateSolid(0xFF000000 + Colors[Mod(i - 1, 7) + 1])
+                Gdip_FillRectangle(G, Brush, 6, y, W - 40 - Mod(i * 37, 120), 9)
+                Gdip_DeleteBrush(Brush)
+                y += 26
+            }
+            Gdip_DeleteGraphics(G)
+        }
+        SrcLabel := "синтетика " . W . "x" . H
+    }
+
+    if (pSrc < 1) {
+        Gdip_Shutdown(pToken)
+        return false
+    }
+    FileAppend, источник ok`n, %LogFile%
+
+    Mode := PrepMaskNative, ModeNat := PrepUseNativeMask
+
+    ; baseline: старый порядок (апскейл -> маска) + AHK-цикл маски
+    PrepMaskNative := false
+    PrepUseNativeMask := false
+    pWarm := PrepareImageForOCR(pSrc, 3)
+    if (pWarm >= 1)
+        Gdip_DisposeImage(pWarm)
+    Start := A_TickCount
+    Loop, %PrepIters% {
+        pOut := PrepareImageForOCR(pSrc, 3)
+        if (pOut >= 1)
+            Gdip_DisposeImage(pOut)
+    }
+    MsOld := Round((A_TickCount - Start) / PrepIters, 1)
+    FileAppend, старый путь ok (%MsOld% мс)`n, %LogFile%
+
+    ; тот же порядок, но маска нативная: пиксели идентичны оригиналу
+    PrepMaskNative := false
+    PrepUseNativeMask := true
+    Start := A_TickCount
+    Loop, %PrepIters% {
+        pOut := PrepareImageForOCR(pSrc, 3)
+        if (pOut >= 1)
+            Gdip_DisposeImage(pOut)
+    }
+    MsExact := Round((A_TickCount - Start) / PrepIters, 1)
+    FileAppend, точный путь ok (%MsExact% мс)`n, %LogFile%
+
+    ; новый порядок: маска в нативном разрешении (нативный код) -> NearestNeighbor-апскейл
+    PrepMaskNative := true
+    PrepUseNativeMask := true
+    Start := A_TickCount
+    Loop, %PrepIters% {
+        pOut := PrepareImageForOCR(pSrc, 3)
+        if (pOut >= 1)
+            Gdip_DisposeImage(pOut)
+    }
+    MsNew := Round((A_TickCount - Start) / PrepIters, 1)
+    FileAppend, новый путь ok (%MsNew% мс)`n, %LogFile%
+
+    ; маска отдельно: AHK-цикл против нативного
+    pM := Gdip_CloneBitmapArea(pSrc, 0, 0, W, H)
+    PrepUseNativeMask := false
+    Start := A_TickCount
+    MaskPixelsToBinary(pM, W, H)
+    MsMaskAHK := A_TickCount - Start
+    Gdip_DisposeImage(pM)
+
+    Start := A_TickCount
+    Loop, 10 {
+        pM := Gdip_CloneBitmapArea(pSrc, 0, 0, W, H)
+        PrepUseNativeMask := true
+        MaskPixelsToBinary(pM, W, H)
+        Gdip_DisposeImage(pM)
+    }
+    MsMaskNative := Round((A_TickCount - Start) / 10, 2)
+    FileAppend, маска ok (AHK %MsMaskAHK% мс / нативная %MsMaskNative% мс)`n, %LogFile%
+
+    CanOcr := InStr(ocr("ShowAvailableLanguages"), "ru")
+    OldText := "", NewText := "", ExactText := ""
+    OldSig := "", NewSig := "", ExactSig := ""
+    OldSum := 0, NewSum := 0, ExactSum := 0
+    OldPng := A_ScriptDir . "\lib\OCR\Bench_old.png"
+    NewPng := A_ScriptDir . "\lib\OCR\Bench_new.png"
+    ExactPng := A_ScriptDir . "\lib\OCR\Bench_exact.png"
+
+    if (CanOcr) {
+        PrepMaskNative := false
+        PrepUseNativeMask := false
+        pOut := PrepareImageForOCR(pSrc, 3)
+        if (pOut >= 1) {
+            Gdip_SaveBitmapToFile(pOut, OldPng)
+            Gdip_DisposeImage(pOut)
+            OldText := Trim(ocr(OldPng, "ru"), " `t`r`n")
+            OldSum := BenchParseSum(OldText, OldSig)
+        }
+
+        PrepMaskNative := false
+        PrepUseNativeMask := true
+        pOut := PrepareImageForOCR(pSrc, 3)
+        if (pOut >= 1) {
+            Gdip_SaveBitmapToFile(pOut, ExactPng)
+            Gdip_DisposeImage(pOut)
+            ExactText := Trim(ocr(ExactPng, "ru"), " `t`r`n")
+            ExactSum := BenchParseSum(ExactText, ExactSig)
+        }
+
+        PrepMaskNative := true
+        PrepUseNativeMask := true
+        pOut := PrepareImageForOCR(pSrc, 3)
+        if (pOut >= 1) {
+            Gdip_SaveBitmapToFile(pOut, NewPng)
+            Gdip_DisposeImage(pOut)
+            NewText := Trim(ocr(NewPng, "ru"), " `t`r`n")
+            NewSum := BenchParseSum(NewText, NewSig)
+        }
+    }
+
+    ; самопроверка нативной маски на кадре, на увеличенной копии (как в бою) и на шуме
+    FileAppend, ocr ok`n, %LogFile%
+    CheckText := "кадр: " . BenchMaskCheck(pSrc, W, H)
+    FileAppend, проверка кадра ok`n, %LogFile%
+
+    pBig := Gdip_CreateBitmap(W * 3, H * 3)
+    if (pBig >= 1) {
+        G := Gdip_GraphicsFromImage(pBig)
+        Gdip_SetInterpolationMode(G, 7)
+        Gdip_DrawImage(G, pSrc, 0, 0, W * 3, H * 3, 0, 0, W, H)
+        Gdip_DeleteGraphics(G)
+        CheckText .= "`nувеличено 3x: " . BenchMaskCheck(pBig, W * 3, H * 3)
+        Gdip_DisposeImage(pBig)
+    }
+    FileAppend, проверка 3x ok`n, %LogFile%
+
+    pNoise := BenchNoiseBitmap(W, H)
+    if (pNoise >= 1) {
+        CheckText .= "`nшум: " . BenchMaskCheck(pNoise, W, H)
+        Gdip_DisposeImage(pNoise)
+    }
+
+    Gdip_DisposeImage(pSrc)
+    PrepMaskNative := Mode
+    PrepUseNativeMask := ModeNat
+    Gdip_Shutdown(pToken)
+
+    Text := "Зона: " . SrcLabel . "   итераций: " . PrepIters . "`n"
+    Text .= "prepare оригинал (апскейл -> маска, AHK): " . MsOld . " мс`n"
+    Text .= "prepare по умолчанию (апскейл -> нативная маска): " . MsExact . " мс`n"
+    Text .= "prepare быстрый (нативная маска -> апскейл): " . MsNew . " мс`n"
+    Text .= "ускорение: x" . Round(MsOld / (MsExact > 0 ? MsExact : 1), 2) . " (пиксели идентичны оригиналу)`n"
+    Text .= "маска: AHK " . MsMaskAHK . " мс, нативная " . MsMaskNative . " мс`n"
+    Text .= "проверка нативной маски: " . CheckText . "`n"
+    if (CanOcr) {
+        Text .= "`n---------- OCR оригинал ----------`n" . (OldText = "" ? "(пусто)" : OldText) . "`n"
+        Text .= "---------- OCR по умолчанию ----------`n" . (ExactText = "" ? "(пусто)" : ExactText) . "`n"
+        Text .= "---------- OCR быстрый ----------`n" . (NewText = "" ? "(пусто)" : NewText) . "`n"
+        Text .= "Сумма оригинал: " . OldSum . "  [" . OldSig . "]`n"
+        Text .= "Сумма по умолчанию: " . ExactSum . "  [" . ExactSig . "]`n"
+        Text .= "Сумма быстрый: " . NewSum . "  [" . NewSig . "]`n"
+        Text .= "Подписи оригинал/по умолчанию: " . (OldSig = ExactSig ? "да" : "НЕТ") . "`n"
+        Text .= "Подписи оригинал/быстрый: " . (OldSig = NewSig ? "да" : "НЕТ") . "`n"
+    } else {
+        Text .= "`nOCR для ru недоступен — пропущен (Параметры -> Время и язык -> Язык).`n"
+    }
+    Text .= "Картинки: lib\OCR\Bench_old.png / Bench_exact.png / Bench_new.png"
+
+    FileDelete, %ReportFile%
+    FileEncoding, UTF-8
+    FileAppend, %Text%, %ReportFile%
+    FileDelete, %LogFile%
+
+    if (!Quiet)
+        MsgBox, 64, BenchLot, %Text%
+    return true
+}
+
+; Игра может запускаться как stalzone.exe (Steam), так и stalzonew.exe (лаунчер).
+; Все проверки окна игры идут через эти обёртки.
+GameWinHwnd() {
+    if (h := WinExist("ahk_exe stalzone.exe"))
+        return h
+    return WinExist("ahk_exe stalzonew.exe")
+}
+
+GameWinTitle() {
+    h := GameWinHwnd()
+    return h ? "ahk_id " . h : ""
+}
+
+IsGameActive() {
+    return (WinActive("ahk_exe stalzone.exe") || WinActive("ahk_exe stalzonew.exe")) ? true : false
+}
+
 ActivateGame() {
     global DryRun
     if (DryRun)
         return true
-    if !WinExist("ahk_exe stalzone.exe")
+    target := GameWinTitle()
+    if (target = "")
         return false
-    if !WinActive("ahk_exe stalzone.exe") {
-        WinActivate, ahk_exe stalzone.exe
-        WinWaitActive, ahk_exe stalzone.exe,, 1500
+    if !WinActive(target) {
+        WinActivate, %target%
+        WinWaitActive, %target%,, 1500
     }
-    return WinActive("ahk_exe stalzone.exe") ? true : false
+    return WinActive(target) ? true : false
 }
 
 ClickInGame(X, Y) {
@@ -2092,13 +2689,13 @@ EnterPrice(Price) {
 
     Loop, 2 {
         Click, %PriceFieldClickX%, %PriceFieldClickY%
-        Sleep, 400
+        Sleep, 200
         SendInput, ^a
-        Sleep, 150
+        Sleep, 200
         SendInput, %Price%
-        Sleep, 800
+        Sleep, 200
         Click, %PriceFieldClickX%, %PriceFieldClickY%
-        Sleep, 400
+        Sleep, 200
 
         if (VerifyPriceField = 0) {
             LogMessage("Цена введена: " . Price . " (без проверки поля)")
@@ -2116,7 +2713,7 @@ TradeVerification(TimeoutMs := 0, WatchStatus := true) {
         return -1
 
     if (DryRun) {
-        Sleep, 300
+        Sleep, 200
         return 1
     }
 
@@ -2278,11 +2875,13 @@ ReadOfferSnapshot(ByRef Sum, Lang := "ru") {
         ItemSum := CalculatingSumItem(Line, ItemName, ItemQty, QtyGuessed)
         if (ItemSum = "") {
             LogMessage("Лот не распознан: " . Line)
+            Discord_SendScreen(WebhookURL)
             Sum := 0
             return ""
         }
         if (QtyGuessed)
             LogMessage("Количество не распознано, считаю x1: " . ItemName)
+            Discord_SendScreen(WebhookURL)
         Sig .= ItemName . " x " . ItemQty . ";"
         Total += ItemSum
     }
@@ -2296,7 +2895,7 @@ ReadOfferSnapshot(ByRef Sum, Lang := "ru") {
     return Sig
 }
 
-ReadStableSnapshot(ByRef Sum, Need := 2, MaxTries := 2, Gap := 250) {
+ReadStableSnapshot(ByRef Sum, Need := 2, MaxTries := 1, Gap := 250) {
     Sum := 0
     Loop, %MaxTries% {
         Prev := "", PrevSum := 0, ok := true
@@ -2386,7 +2985,7 @@ FindTradeWindow(Lang := "ru", TimeoutMs := 15000) {
         }
         if (A_TickCount - StartTime > TimeoutMs)
             return 0
-        Sleep, 250
+        Sleep, 200
     }
     return 0
 }
@@ -2465,7 +3064,7 @@ tradeBot() {
         }
         EnterPrice(CurrentPrice)
 
-        vr := TradeVerification(20000)
+        vr := TradeVerification(120000)
         if (vr = 2) {
             TradeStatusAccept(0, CurrentSig, CurrentPrice)
             return
@@ -2567,31 +3166,80 @@ tradeBot() {
     }
 }
 
+; Ожидание после завершения трейда: следим за иконкой нового предложения.
+; true — предложение на экране (поиск возобновляем сразу), false — время вышло или ожидание прервано.
+WaitNewOffer(Sec) {
+    global isRunning, isPaused, DryRun
+
+    if (Sec <= 0 || !isRunning || isPaused)
+        return false
+
+    ImagePath := A_ScriptDir . "\SearchImg\Trade.png"
+    HasImage := FileExist(ImagePath) ? true : false
+
+    StartTime := A_TickCount
+    while (A_TickCount - StartTime < Sec * 1000) {
+        if (!isRunning || isPaused)
+            return false
+        if (!DryRun && !IsGameActive()) {
+            Sleep, 200
+            continue
+        }
+        if (!DryRun)
+            Send, {Y}
+        if (HasImage) {
+            ImageSearch, FoundX, FoundY, 0, 0, A_ScreenWidth, A_ScreenHeight, *30 %ImagePath%
+            if (ErrorLevel = 0) {
+                Sleep, 200
+                return true
+            }
+        }
+        ; спим не дольше оставшегося времени, чтобы не перебегать заданные секунды
+        Remaining := Sec * 1000 - (A_TickCount - StartTime)
+        if (Remaining <= 0)
+            break
+        Sleep, % (Remaining < 800 ? Remaining : 800)
+    }
+    return false
+}
+
 stopTrade() {
-    global isRunning, isTradeRunning, isChecking
+    global isRunning, isTradeRunning, isChecking, isPaused
+    global PostTradeWaitEnable, PostTradeWaitSec
     if (!isTradeRunning)
         return
     isTradeRunning := false
+    ; пауза поиска на время уборки: таймер чата не должен печатать, пока открыто окно обмена
+    isChecking := false
     LogMessage("Заканчиваю трейд")
 
     leaveSquad()
-    Sleep, 1000
+    Sleep, 200
 
-    if (isRunning) {
-        isChecking := true
-        LogMessage("Возобновляю поиск трейда")
+    if (isRunning && !isPaused) {
+        ; после сделки (успех, отмена или ошибка) ждём новое предложение
+        if (PostTradeWaitEnable && PostTradeWaitSec + 0 > 0) {
+            LogMessage("Жду новое предложение (" . PostTradeWaitSec . " сек)")
+            if (WaitNewOffer(PostTradeWaitSec + 0))
+                LogMessage("Новое предложение на экране, обрабатываю")
+        }
+        if (isRunning && !isPaused) {
+            isChecking := true
+            LogMessage("Возобновляю поиск трейда")
+        }
     }
 }
 
 AbortTrade(Reason) {
     global DryRun
-    LogMessage("Трейд отменён: " . Reason)
-    NotifyDiscord("Трейд отменён: " . Reason, true)
+    LogMessage("Отменяю трейд: " . Reason)
+    NotifyDiscord("Отменяю трейд: " . Reason, true)
+    Discord_SendScreen(WebhookURL)
     if (!DryRun && ActivateGame()) {
         Send, {Esc}
-        Sleep, 400
+        Sleep, 200
         Send, {Esc}
-        Sleep, 400
+        Sleep, 200
     }
     stopTrade()
 }
@@ -2609,7 +3257,7 @@ startTrade() {
     if (!isTradeRunning) {
         isTradeRunning := true
         LogMessage("Начинаю трейд")
-        Sleep, 1000
+        Sleep, 2000
         tradeBot()
     }
 }
