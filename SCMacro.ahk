@@ -4,52 +4,28 @@
 SetWorkingDir %A_ScriptDir%
 CoordMode, Pixel, Screen
 CoordMode, Mouse, Screen
-global version := "1.0"
 
 #Include %A_ScriptDir%\lib\Gdip_All.ahk
-#Include %A_ScriptDir%\lib\Gdip_ImageSearch.ahk
 #Include %A_ScriptDir%\lib\OCR\OCR.ahk
-
-; if not A_IsAdmin
-; {
-;     RunArgs := ""
-;     for _, Arg in A_Args
-;         RunArgs .= " """ . Arg . """"
-;     Run *RunAs "%A_ScriptFullPath%"%RunArgs%
-;     ExitApp
-; }
-
-global delayLoop := 1000
 
 global isRunning := false
 global isTradeRunning := false
 global isChecking := false
 global isPaused := false
-global discordLink := "https://discord.gg/AKUtsqddVX"
-global funpayLink := "https://funpay.com/users/20494621/"
 
 global SetingsMsg := ""
 global SetingsCur := 0
-global PostTradeWaitEnable := 1    ; 1 — ждать новое предложение после сделки, 0 — сразу продолжать поиск
-global PostTradeWaitSec := 30      ; сколько секунд ждать после трейда (0 — не ждать)
+global PostTradeWaitEnable := 1
+global PostTradeWaitSec := 30
 
 global WebhookURL := ""
 global WebHookCheckBox := 0
-global WebHookCheckBoxAlarmEnd := 0
-global WebHookCheckBoxMsgTradeStart := 0
-global WebHookCheckBoxMsgTradeEnd := 0
 global WebHookCheckBoxScreenshotTrade := 0
 
 global MaxLogLines := 10  
 global hLogBox := 0       
 global LogTextData := ""  
 
-global TradeX := 0
-global TradeY := 565
-global TradeW := 280
-global TradeH := 335
-
-; --- Параметры и зоны трейда (1920x1080) ---
 global TradeTimeoutMs := 300000
 global MaxReprice := 3
 global PriceFieldX1 := 693
@@ -69,68 +45,12 @@ global TradeStatusCacheResult := 2
 
 global DryRun := 0
 global VerifyPriceField := 0
-global PrepMaskNative := false  ; false — исходный порядок апскейла (пиксели как раньше); true — маска до апскейла
-global PrepUseNativeMask := true ; нативный (машинный код x64) цикл маски; false — AHK-фолбэк
+global PrepMaskNative := false
+global PrepUseNativeMask := true
 global isWorkerActive := false
 global NotifyLast := 0
 global TitleDragHeight := 56
 global TitleDragRightMargin := 96
-
-if (A_Args.Length() >= 1 && (A_Args[1] = "/grab" || A_Args[1] = "/test-price")) {
-    Quiet := false
-    Loop, % A_Args.Length() {
-        if (A_Args[A_Index] = "quiet")
-            Quiet := true
-    }
-    if (A_Args[1] = "/grab") {
-        OutFile := (A_Args.Length() >= 2 && A_Args[2] != "quiet" ? A_Args[2] : "")
-        GrabScreen(OutFile, Quiet)
-    } else {
-        TestRegion := (A_Args.Length() >= 2 && A_Args[2] != "quiet" ? A_Args[2] : "")
-        TestPriceFromFile(TestRegion, Quiet)
-    }
-    ExitApp
-}
-
-if (A_Args.Length() >= 2 && (A_Args[1] = "/test-lot" || A_Args[1] = "/test-parse")) {
-    Quiet := false
-    Loop, % A_Args.Length() {
-        if (A_Args[A_Index] = "quiet")
-            Quiet := true
-    }
-    if (A_Args[1] = "/test-lot") {
-        TestRegion := (A_Args.Length() >= 3 ? A_Args[3] : "")
-        TestPrepare := (A_Args.Length() >= 4 ? A_Args[4] + 0 : 1)
-        TestScale := (A_Args.Length() >= 5 ? A_Args[5] + 0 : 3)
-        TestLotFromFile(A_Args[2], TestRegion, TestPrepare, TestScale, Quiet)
-    } else {
-        TestParseFromFile(A_Args[2], Quiet)
-    }
-    ExitApp
-}
-
-if (A_Args.Length() >= 1 && A_Args[1] = "/trade-status") {
-    Quiet := false
-    Loop, % A_Args.Length() {
-        if (A_Args[A_Index] = "quiet")
-            Quiet := true
-    }
-    TestTimeout := (A_Args.Length() >= 2 && A_Args[2] != "quiet" ? A_Args[2] + 0 : 15000)
-    TestTradeStatus(TestTimeout, Quiet)
-    ExitApp
-}
-
-if (A_Args.Length() >= 1 && A_Args[1] = "/bench-lot") {
-    Quiet := false
-    Loop, % A_Args.Length() {
-        if (A_Args[A_Index] = "quiet")
-            Quiet := true
-    }
-    BenchSrc := (A_Args.Length() >= 2 && A_Args[2] != "quiet" ? A_Args[2] : "")
-    BenchIters := (A_Args.Length() >= 3 && A_Args[3] != "quiet" ? A_Args[3] + 0 : 5)
-    BenchLot(BenchSrc, BenchIters, Quiet)
-    ExitApp
-}
 
 SysGet, screenWidth, 0
 SysGet, screenHeight, 1
@@ -140,7 +60,6 @@ if (screenWidth != 1920 || screenHeight != 1080) {
 
 OnMessage(0x0201, "WM_LBUTTONDOWN")
 
-; ---------- Окно ----------
 Gui, -Caption +Border
 Gui, Color, 080808
 Gui, Font, s10 c9CA3AF, Segoe UI
@@ -152,12 +71,10 @@ Gui, Font, s20 bold cC1121F, Segoe UI
 Gui, Add, Text, x18 y8 w380 h40 +BackgroundTrans, HolyMacro
 Gui, Font, s9 c6B7280, Segoe UI
 
-
 Gui, Tab, 1
 Gui, Font, s10 cE5E7EB, Segoe UI
 Gui, Add, Tab3, x14 y72 w612 h340 vMainTab, Главная|Товар|Настройки|Вебхук
 
-; --- Главная ---
 Gui, Add, Progress, x34 y108 w572 h118 c1E1E1E, 100
 Gui, Add, Progress, x34 y108 w4 h118 cC1121F, 100
 Gui, Font, s9 bold cC1121F, Segoe UI
@@ -171,51 +88,40 @@ Gui, Add, Button, x180 y248 w280 h54 vStartButton gStartMacro, ▶  ЗАПУСТ
 Gui, Font, s9 c6B7280, Segoe UI
 Gui, Add, Text, x34 y332 w572 h18 Center +BackgroundTrans, F3 — пауза   ·   Ctrl+Alt+Esc — выход
 
-; --- Товар ---
 Gui, Tab, 2
-; карточки-описания (кнопки НЕ должны пересекаться с Progress — иначе клик забирает Progress)
 Gui, Add, Progress, x34 y106 w280 h52 c1E1E1E, 100
 Gui, Add, Progress, x324 y106 w280 h52 c1E1E1E, 100
 Gui, Add, Progress, x34 y192 w280 h52 c1E1E1E, 100
 Gui, Add, Progress, x324 y192 w280 h52 c1E1E1E, 100
-; Gui, Add, Progress, x34 y278 w280 h52 c1E1E1E, 100
-; Gui, Add, Progress, x324 y278 w280 h52 c1E1E1E, 100
 
 Gui, Font, s10 bold cE5E7EB, Segoe UI
 Gui, Add, Text, x48 y114 w250 h18 +BackgroundTrans, Крафт
 Gui, Add, Text, x338 y114 w250 h18 +BackgroundTrans, Мякоть и трава
-; Gui, Add, Text, x48 y286 w250 h18 +BackgroundTrans, Протоартефакты
-; Gui, Add, Text, x338 y286 w250 h18 +BackgroundTrans, Сезонные ящики
 Gui, Add, Text, x48 y200 w250 h18 +BackgroundTrans, Инструменты и запчасти
 Gui, Add, Text, x338 y200 w250 h18 +BackgroundTrans, Подарки и кейсы
 
 Gui, Font, s8 normal c6B7280, Segoe UI
 Gui, Add, Text, x48 y133 w250 h16 +BackgroundTrans, еда · реагенты · дроп
 Gui, Add, Text, x338 y133 w250 h16 +BackgroundTrans, мякоть · минералы · трава
-; Gui, Add, Text, x48 y219 w250 h16 +BackgroundTrans, протоартефакты · фрагменты
-; Gui, Add, Text, x338 y219 w250 h16 +BackgroundTrans, сезонные контейнеры
 Gui, Add, Text, x48 y219 w250 h16 +BackgroundTrans, запчасти · компоненты
 Gui, Add, Text, x338 y219 w250 h16 +BackgroundTrans, подарки · кейсы
 
 Gui, Font, s9, Segoe UI
 Gui, Add, Button, x34 y162 w120 h26 gOpenSetingsWindowCraft, Настроить
 Gui, Add, Button, x324 y162 w120 h26 gOpenSetingsWindowGrass, Настроить
-; Gui, Add, Button, x34 y248 w120 h26 gOpenSetingsWindowProtoartifacts, Настроить
-; Gui, Add, Button, x324 y248 w120 h26 gOpenSetingsWindowSeasonBox, Настроить
 Gui, Add, Button, x34 y248 w120 h26 gOpenSetingsWindowTools, Настроить
 Gui, Add, Button, x324 y248 w120 h26 gOpenSetingsWindowGifts, Настроить
-
 
 GetSavedPrice(itemName, ByRef isChecked, defaultVal := "0") {
     pricesFile := A_ScriptDir . "\config\Prices.ini"
     selectedFile := A_ScriptDir . "\config\SelectedItems.ini"
-    
+
     isChecked := 0
     val := ""
 
     if FileExist(selectedFile) {
         IniRead, selVal, %selectedFile%, Selected, %itemName%, MISSING
-        
+
         if (selVal != "MISSING") {
             isChecked := 1 
             val := selVal
@@ -248,7 +154,6 @@ SettingsWindowHeader(guiName, winW, headerNote) {
     Gui, %guiName%:Add, Text, x18 y8 w150 h40 +BackgroundTrans, HolyMacro
     Gui, %guiName%:Font, s10 c9CA3AF, Segoe UI
     Gui, %guiName%:Add, Text, x%noteX% y20 w%noteW% h22 +BackgroundTrans, %headerNote%
-
 
     Gui, %guiName%:Color, , FFFFFF
 }
@@ -309,10 +214,6 @@ SettingsWindowButtons(guiName, winW, winH, saveLabel, hintText) {
     Gui, %guiName%:Add, Text, x348 y%btnY% w%hintW% h32 +BackgroundTrans, %hintText%
 }
 
-SettingsMinimize() {
-    Gui, %A_Gui%:Minimize
-}
-
 SettingsClose() {
     Gui, %A_Gui%:Destroy
 }
@@ -351,7 +252,6 @@ OpenSetingsWindowCraft() {
     col1.Push(Object("name", "Аномальное шампанское"))
     col1.Push(Object("name", "Игристое шампанское"))
 
-
     col2 := []
     col2.Push(Object("name", "Реагенты"))
     col2.Push(Object("name", "Ртуть"))
@@ -381,7 +281,6 @@ OpenSetingsWindowCraft() {
     col2.Push(Object("name", "Поташ"))
     col2.Push(Object("name", "Серная соль"))
     col2.Push(Object("name", "Промышленный растворитель"))
-
 
     col3 := []
     col3.Push(Object("name", "Остатки приборов «Шепота»"))
@@ -414,7 +313,6 @@ OpenSetingsWindowCraft() {
     col3.Push(Object("name", "Нейродетегенар"))
     col3.Push(Object("name", "Мутировавшие ферменты"))
 
-
     col4 := []
     col4.Push(Object("name", "Светящийся сахар"))
     col4.Push(Object("name", "Аномальная пыль"))
@@ -444,7 +342,6 @@ OpenSetingsWindowCraft() {
     col4.Push(Object("name", "Бутылка чистой воды"))
     col4.Push(Object("name", "Пластиковая бутылка"))
 
-
     _craftGroups := []
     _craftGroups.Push(Object("title", "Кулинария", "list", col1, "cardX", 16, "cardY", 76, "cardW", 390, "cardH", 806, "chkX", 32, "chkW", 212, "editX", 250, "editW", 140, "startY", 116, "step", 26))
     _craftGroups.Push(Object("title", "Реагенты", "list", col2, "cardX", 438, "cardY", 76, "cardW", 390, "cardH", 806, "chkX", 454, "chkW", 212, "editX", 672, "editW", 140, "startY", 116, "step", 26))
@@ -455,32 +352,6 @@ OpenSetingsWindowCraft() {
     SettingsWindowGroups(3, _craftGroups, "Craft")
     SettingsWindowButtons(3, 1690, 954, "SaveCraft", "Позиции и цены сохраняются в настройки.")
     Gui, 3:Show, w1690 h954, HolyMacro
-}
-
-OpenSetingsWindowProtoartifacts() {
-    global
-
-    g1 := []
-    g1.Push(Object("name", "Протоартефакт (Обычный)"))
-    g1.Push(Object("name", "Протоартефакт (Необычный)"))
-    g1.Push(Object("name", "Протоартефакт (Особый)"))
-    g1.Push(Object("name", "Протоартефакт (Редкий)"))
-    g1.Push(Object("name", "Протоартефакт (Исключительный)"))
-
-    g2 := []
-    g2.Push(Object("name", "Малый артефактный фрагмент"))
-    g2.Push(Object("name", "Обычный артефактный фрагмент"))
-    g2.Push(Object("name", "Крупный артефактный фрагмент"))
-    g2.Push(Object("name", "Огромный артефактный фрагмент"))
-
-    _protoGroups := []
-    _protoGroups.Push(Object("title", "Протоартефакты", "list", g1, "cardX", 16, "cardY", 76, "cardW", 608, "cardH", 172, "chkX", 32, "chkW", 390, "editX", 440, "editW", 160, "startY", 116, "step", 25))
-    _protoGroups.Push(Object("title", "Артефактные фрагменты", "list", g2, "cardX", 16, "cardY", 264, "cardW", 608, "cardH", 147, "chkX", 32, "chkW", 390, "editX", 440, "editW", 160, "startY", 304, "step", 25))
-
-    SettingsWindowHeader(8, 640, "Товар · Протоартефакты")
-    SettingsWindowGroups(8, _protoGroups, "Proto")
-    SettingsWindowButtons(8, 640, 484, "SaveProtoartifacts", "Позиции и цены сохраняются в настройки.")
-    Gui, 8:Show, w640 h484, HolyMacro
 }
 
 OpenSetingsWindowTools() {
@@ -556,31 +427,6 @@ OpenSetingsWindowGrass() {
     Gui, 5:Show, w640 h768, HolyMacro
 }
 
-OpenSetingsWindowSeasonBox() {
-    global
-
-    items := []
-    items.Push(Object("name", "Промерзший хабар"))
-    items.Push(Object("name", "Загадочная добыча"))
-    items.Push(Object("name", "Дар «Шепота»"))
-    items.Push(Object("name", "Забытые припасы"))
-    items.Push(Object("name", "Черный Презент"))
-    items.Push(Object("name", "Тактический запас"))
-    items.Push(Object("name", "Благодать Перуна"))
-
-    ; список используется в SaveSeasonBox()
-    _seasonItems := items
-    _caseItems := []
-
-    _seasonGroups := []
-    _seasonGroups.Push(Object("title", "Сезонные ящики", "list", items, "cardX", 16, "cardY", 76, "cardW", 608, "cardH", 222, "chkX", 32, "chkW", 390, "editX", 440, "editW", 160, "startY", 116, "step", 25))
-
-    SettingsWindowHeader(6, 640, "Товар · Сезонные ящики")
-    SettingsWindowGroups(6, _seasonGroups, "Season")
-    SettingsWindowButtons(6, 640, 370, "SaveSeasonBox", "Позиции и цены сохраняются в настройки.")
-    Gui, 6:Show, w640 h370, HolyMacro
-}
-
 OpenSetingsWindowGifts() {
     global
 
@@ -600,7 +446,6 @@ OpenSetingsWindowGifts() {
     SettingsWindowButtons(7, 640, 345, "SaveGifts", "Позиции и цены сохраняются в настройки.")
     Gui, 7:Show, w640 h345, HolyMacro
 }
-
 
 SaveGifts() {
     global
@@ -646,30 +491,6 @@ SaveCraft() {
             v := CraftPrice%idx%
             IniWrite, %v%, %pricesFile%, Prices, % it.name
             if (CraftChk%idx%)
-                IniWrite, %v%, %selectedFile%, Selected, % it.name
-            else
-                IniDelete, %selectedFile%, Selected, % it.name
-        }
-    }
-}
-
-SaveProtoartifacts() {
-    global
-    Gui, 8:Submit, NoHide
-
-    cfgDir := A_ScriptDir . "\config\"
-    if !FileExist(cfgDir)
-        FileCreateDir, %cfgDir%
-    pricesFile   := cfgDir . "Prices.ini"
-    selectedFile := cfgDir . "SelectedItems.ini"
-
-    idx := 0
-    for g, grp in _protoGroups {
-        for i, it in grp.list {
-            idx++
-            v := ProtoPrice%idx%
-            IniWrite, %v%, %pricesFile%, Prices, % it.name
-            if (ProtoChk%idx%)
                 IniWrite, %v%, %selectedFile%, Selected, % it.name
             else
                 IniDelete, %selectedFile%, Selected, % it.name
@@ -725,53 +546,12 @@ SaveGrass() {
     }
 }
 
-SaveSeasonBox() {
-    global
-    Gui, 6:Submit, NoHide
-
-    cfgDir := A_ScriptDir . "\config\"
-    if !FileExist(cfgDir)
-        FileCreateDir, %cfgDir%
-    pricesFile   := cfgDir . "Prices.ini"
-    selectedFile := cfgDir . "SelectedItems.ini"
-
-    for i, it in _seasonItems {
-        val := SeasonPrice%i%
-        IniWrite, %val%, %pricesFile%, Prices, % it.name
-    }
-    for i, it in _caseItems {
-        val := CasePrice%i%
-        IniWrite, %val%, %pricesFile%, Prices, % it.name
-    }
-    for i, it in _seasonItems {
-        if (SeasonChk%i%) {
-            val := SeasonPrice%i%
-            IniWrite, %val%, %selectedFile%, Selected, % it.name
-        } else {
-            IniDelete, %selectedFile%, Selected, % it.name
-        }
-    }
-    for i, it in _caseItems {
-        if (CaseChk%i%) {
-            val := CasePrice%i%
-            IniWrite, %val%, %selectedFile%, Selected, % it.name
-        } else {
-            IniDelete, %selectedFile%, Selected, % it.name
-        }
-    }
-}
-
 Gui, Tab, 3
 Gui, Font, s9 bold c9CA3AF, Segoe UI
 Gui, Add, Text, x34 y110 w560 h16 +BackgroundTrans, ТЕКСТ СООБЩЕНИЯ В ЧАТ (до 140 символов)
 Gui, Font, s10 c1F2937, Segoe UI
 Gui, Add, Edit, x34 y130 w560 h26 -E0x200 +Border vInputMsg, %SetingsMsg%
 GuiControl, +Limit, InputMsg
-
-; Gui, Font, s9 bold c9CA3AF, Segoe UI
-; Gui, Add, Text, x34 y176 w560 h16 +BackgroundTrans, ЛИМИТ ДЕНЕГ НА СДЕЛКУ (0 — без ограничения)
-; Gui, Font, s10 c1F2937, Segoe UI
-; Gui, Add, Edit, x34 y196 w180 h26 -E0x200 +Border vInputCur, %SetingsCur%
 
 Gui, Font, s9 bold c9CA3AF, Segoe UI
 Gui, Add, Text, x34 y242 w560 h16 +BackgroundTrans, ОЖИДАНИЕ ПОСЛЕ ТРЕЙДА (0 — не ждать)
@@ -795,9 +575,6 @@ Gui, Add, Edit, x34 y130 w560 h26 -E0x200 +Border vInputWebHook, %WebHookURL%
 Gui, Font, s10 c9CA3AF, Segoe UI
 Gui, Add, CheckBox, x36 y172 w420 h22 +BackgroundTrans vWebHookCheckBox, Включить вебхук
 Gui, Add, CheckBox, x36 y200 w520 h22 +BackgroundTrans vWebHookCheckBoxScreenshotTrade, Автоматический скриншот трейда
-; Gui, Add, CheckBox, x36 y228 w520 h22 +BackgroundTrans vWebHookCheckBoxAlarmEnd, Оповещение о конце работы макроса
-; Gui, Add, CheckBox, x36 y256 w520 h22 +BackgroundTrans vWebHookCheckBoxMsgTradeStart, Сообщение о начале трейда
-; Gui, Add, CheckBox, x36 y284 w520 h22 +BackgroundTrans vWebHookCheckBoxMsgTradeEnd, Сообщение о конце трейда
 
 Gui, Font, s10 bold, Segoe UI
 Gui, Add, Button, x34 y360 w150 h32 gSaveInput, Сохранить
@@ -813,10 +590,6 @@ LoadInput()
 Gui, Show, w640 h440, HolyMacro
 Return
 
-CloseGui() {
-    ExitApp
-}
-
 ~F3::
 if (isRunning) {
     if (isPaused)
@@ -825,7 +598,6 @@ if (isRunning) {
         PauseMacro()
 }
 return
-
 
 WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
     global TitleDragHeight, TitleDragRightMargin
@@ -853,15 +625,10 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
     PostMessage, 0xA1, 2,,, ahk_id %top%
 }
 
-MinimizeGui() {
-    Gui, Minimize
-    return
-}
-
 StartMacro() {
     global
     static overlayCreated := false
-    if (isRunning) {          ; макрос уже запущен — кнопка работает как пауза/продолжение
+    if (isRunning) {
         if (isPaused)
             ResumeMacro()
         else
@@ -923,16 +690,11 @@ ResumeMacro() {
 SaveInput() {
     Gui, Submit, NoHide
     global WebHookCheckBox
-    global WebHookCheckBoxAlarmEnd
-    global WebHookCheckBoxMsgTradeStart
-    global WebHookCheckBoxMsgTradeEnd
     global WebHookCheckBoxScreenshotTrade
     global PostTradeWaitSec, PostTradeWaitEnable
 
     GuiControlGet, SetingsMsg,, InputMsg
     SetingsMsg := Trim(SetingsMsg)
-    GuiControlGet, SetingsCur,, InputCur
-    SetingsCur := Trim(SetingsCur)
     GuiControlGet, PostTradeWaitSec,, InputPostTradeWait
     PostTradeWaitSec := Trim(PostTradeWaitSec)
     GuiControlGet, PostTradeWaitEnable,, PostTradeWaitEnable
@@ -954,9 +716,6 @@ SaveInput() {
         IniWrite, 1, %ConfigFile%, Settings, PostTradeWaitEnable
         IniWrite, %A_Space%, %ConfigFile%, WebHook, DiscordWebHookURL
         IniWrite, False, %ConfigFile%, WebHook, WebHookEnable
-        IniWrite, False, %ConfigFile%, WebHook, WebHookAlarmEnd
-        IniWrite, False, %ConfigFile%, WebHook, WebHookMsgTradeStart
-        IniWrite, False, %ConfigFile%, WebHook, WebHookMsgTradeEnd
         IniWrite, False, %ConfigFile%, WebHook, WebHookScreenshotTrade
     }
     if (WebHookCheckBox == 1){
@@ -975,18 +734,6 @@ SaveInput() {
         IniWrite, %SetingsMsg%, %ConfigFile%, Settings, Message
     }
 
-    if SetingsCur is not integer
-    {
-        MsgBox, 16, Ошибка, В поле "Кол-во денег которое можно потратить" должно быть число!
-        return
-    }
-    if (SetingsCur + 0 < 0)
-    {
-        MsgBox, 16, Ошибка, Лимит не может быть отрицательным!
-        return
-    }
-    IniWrite, %SetingsCur%, %ConfigFile%, Settings, Canspend
-
     if PostTradeWaitSec is not integer
     {
         MsgBox, 16, Ошибка, В поле "Ожидание после трейда" должно быть целое число секунд!
@@ -1001,16 +748,13 @@ SaveInput() {
     IniWrite, %PostTradeWaitEnable%, %ConfigFile%, Settings, PostTradeWaitEnable
 
     IniWrite, %WebHookCheckBox%, %ConfigFile%, WebHook, WebHookEnable
-    IniWrite, %WebHookCheckBoxAlarmEnd%, %ConfigFile%, WebHook, WebHookAlarmEnd
-    IniWrite, %WebHookCheckBoxMsgTradeStart%, %ConfigFile%, WebHook, WebHookMsgTradeStart
-    IniWrite, %WebHookCheckBoxMsgTradeEnd%, %ConfigFile%, WebHook, WebHookMsgTradeEnd
     IniWrite, %WebHookCheckBoxScreenshotTrade%, %ConfigFile%, WebHook, WebHookScreenshotTrade
     Return
 }
 
 LoadInput() {
     global SetingsMsg, SetingsCur, WebHookURL
-    global WebHookCheckBox, WebHookCheckBoxAlarmEnd, WebHookCheckBoxMsgTradeStart, WebHookCheckBoxMsgTradeEnd, WebHookCheckBoxScreenshotTrade, DryRun, VerifyPriceField
+    global WebHookCheckBox, WebHookCheckBoxScreenshotTrade, DryRun, VerifyPriceField
     global PostTradeWaitSec, PostTradeWaitEnable
 
     ConfigFile := A_ScriptDir . "\config\macro_settings.ini"
@@ -1025,40 +769,32 @@ LoadInput() {
     IniRead, PostTradeWaitEnable, %ConfigFile%, Settings, PostTradeWaitEnable, 1
     IniRead, WebHookURL, %ConfigFile%, WebHook, DiscordWebHookURL, %A_Space%
     IniRead, WebHookCheckBox, %ConfigFile%, WebHook, WebHookEnable, 0
-    IniRead, WebHookCheckBoxAlarmEnd, %ConfigFile%, WebHook, WebHookAlarmEnd, 0
-    IniRead, WebHookCheckBoxMsgTradeStart, %ConfigFile%, WebHook, WebHookMsgTradeStart, 0
-    IniRead, WebHookCheckBoxMsgTradeEnd, %ConfigFile%, WebHook, WebHookMsgTradeEnd, 0
     IniRead, WebHookCheckBoxScreenshotTrade, %ConfigFile%, WebHook, WebHookScreenshotTrade, 0
     IniRead, DryRun, %ConfigFile%, Settings, DryRun, 0
     IniRead, VerifyPriceField, %ConfigFile%, Settings, VerifyPriceField, 1
 
     GuiControl,, InputMsg, %SetingsMsg%
-    GuiControl,, InputCur, %SetingsCur%
     GuiControl,, InputPostTradeWait, %PostTradeWaitSec%
     GuiControl,, PostTradeWaitEnable, %PostTradeWaitEnable%
     GuiControl,, InputWebHook, %WebHookURL%
     GuiControl,, WebHookCheckBox, %WebHookCheckBox%
-    GuiControl,, WebHookCheckBoxAlarmEnd, %WebHookCheckBoxAlarmEnd%
-    GuiControl,, WebHookCheckBoxMsgTradeStart, %WebHookCheckBoxMsgTradeStart%
-    GuiControl,, WebHookCheckBoxMsgTradeEnd, %WebHookCheckBoxMsgTradeEnd%
     GuiControl,, WebHookCheckBoxScreenshotTrade, %WebHookCheckBoxScreenshotTrade%
     return
 }
-
 
 LogMessage(TextToLog, SendWebhook := true) {
     global LogTextData, MaxLogLines, hLogBox
     FormatTime, CurrentTime,, [HH:mm:ss]
     FullLine := CurrentTime " " TextToLog
-    
+
     if (LogTextData = "") {
         LogTextData := FullLine
     } else {
         LogTextData := FullLine "`n" LogTextData
     }
-    
+
     StringSplit, LinesArray, LogTextData, `n
-    
+
     if (LinesArray0 > MaxLogLines) {
         NewText := ""
         Loop, %MaxLogLines% {
@@ -1066,11 +802,10 @@ LogMessage(TextToLog, SendWebhook := true) {
         }
         LogTextData := RTrim(NewText, "`n")
     }
-    
+
     if (hLogBox)
         GuiControl, Log:, %hLogBox%, %LogTextData%
 
-    ; служебные повторы (например «Поиск трейда...») в вебхук не отправляем
     if (SendWebhook)
         NotifyDiscord(TextToLog)
 
@@ -1109,16 +844,15 @@ Discord_SendScreen(WebhookURL, Message := "", Username := "SCMacro", AvatarURL :
     pBitmap := Gdip_BitmapFromScreen(Target)
     if (pBitmap < 1)
         return false
-    
+
     TempFile := A_ScriptDir . "\lib\OCR\Discord_SendScreen.png"
     Gdip_SaveBitmapToFile(pBitmap, TempFile)
     Gdip_DisposeImage(pBitmap)
-    
+
     Result := Discord_SendFile(WebhookURL, TempFile, Message, Username, AvatarURL)
     FileDelete, %TempFile%
     return Result
 }
-
 
 Discord_Send(WebhookURL, Message := "", ImagePath := "", Username := "SCMacro", AvatarURL := "") {
     if (ImagePath = "") {
@@ -1237,7 +971,7 @@ Discord_WriteUtf8ToStream(TargetStream, Text) {
     TempStream.Charset := "utf-8"
     TempStream.Open()
     TempStream.WriteText(Text)
-    
+
     TempStream.Position := 3
     TempStream.CopyTo(TargetStream)
     TempStream.Close()
@@ -1252,10 +986,6 @@ Discord_EscapeJson(Str) {
     return Str
 }
 
-
-; ---------- Маска зоны лота: черный текст по белому фону ----------
-; Таблицы допусков каналов: бит i = «значение канала попадает в допуск цвета i».
-; Пересечение трех таблиц (R & G & B) точно повторяет прежнюю проверку 7 цветов с Tolerance 60.
 MaskBuildTables(ByRef T1, ByRef T2, ByRef T3, ByRef p1, ByRef p2, ByRef p3) {
     static Ranges := "133,253,107,227,25,145|127,247,12,132,21,141|111,231,28,148,88,208|48,168,44,164,115,235|118,238,118,238,118,238|26,146,105,225,26,146|88,208,88,208,88,208"
 
@@ -1291,7 +1021,6 @@ BytesPutPtr(ByRef B, ptr) {
         B.Push((ptr >> (8 * (A_Index - 1))) & 0xFF)
 }
 
-; Машинный код маски (x64): Mask(scan0, stride, w, h). 15 инструкций на пиксель.
 MaskBuildCode(w, pR, pG, pB) {
     static CodeBuf := 0
 
@@ -1299,45 +1028,45 @@ MaskBuildCode(w, pR, pG, pB) {
         return 0
 
     B := []
-    B.Push(0x53, 0x56, 0x57, 0x55)                      ; push rbx, rsi, rdi, rbp
-    B.Push(0x49, 0x89, 0xCA)                            ; mov r10, rcx        p = scan0
-    B.Push(0x41, 0x89, 0xD3)                            ; mov r11d, edx       stride
-    B.Push(0x45, 0x85, 0xC9)                            ; test r9d, r9d       h
+    B.Push(0x53, 0x56, 0x57, 0x55)
+    B.Push(0x49, 0x89, 0xCA)
+    B.Push(0x41, 0x89, 0xD3)
+    B.Push(0x45, 0x85, 0xC9)
     jlePos := B.Length()
-    B.Push(0x0F, 0x8E, 0, 0, 0, 0)                      ; jle done
+    B.Push(0x0F, 0x8E, 0, 0, 0, 0)
     rifR := B.Length()
-    B.Push(0x48, 0x8B, 0x35, 0, 0, 0, 0)                ; mov rsi, [rip+disp] таблица R
+    B.Push(0x48, 0x8B, 0x35, 0, 0, 0, 0)
     rifG := B.Length()
-    B.Push(0x48, 0x8B, 0x3D, 0, 0, 0, 0)                ; mov rdi, [rip+disp] таблица G
+    B.Push(0x48, 0x8B, 0x3D, 0, 0, 0, 0)
     rifB := B.Length()
-    B.Push(0x48, 0x8B, 0x1D, 0, 0, 0, 0)                ; mov rbx, [rip+disp] таблица B
+    B.Push(0x48, 0x8B, 0x1D, 0, 0, 0, 0)
     rowPos := B.Length()
-    B.Push(0xBD, w & 0xFF, (w >> 8) & 0xFF, (w >> 16) & 0xFF, (w >> 24) & 0xFF)   ; mov ebp, w
+    B.Push(0xBD, w & 0xFF, (w >> 8) & 0xFF, (w >> 16) & 0xFF, (w >> 24) & 0xFF)
     pixPos := B.Length()
-    B.Push(0x41, 0x0F, 0xB6, 0x02)                      ; movzx eax, byte [r10]     b
-    B.Push(0x41, 0x0F, 0xB6, 0x4A, 0x01)                ; movzx ecx, byte [r10+1]   g
-    B.Push(0x41, 0x0F, 0xB6, 0x52, 0x02)                ; movzx edx, byte [r10+2]   r
-    B.Push(0x8B, 0x04, 0x83)                            ; mov eax, [rbx+rax*4]
-    B.Push(0x23, 0x04, 0x96)                            ; and eax, [rsi+rdx*4]
-    B.Push(0x23, 0x04, 0x8F)                            ; and eax, [rdi+rcx*4]
-    B.Push(0xF7, 0xD8, 0x19, 0xC0)                      ; neg eax / sbb eax, eax
-    B.Push(0xF7, 0xD0)                                  ; not eax
-    B.Push(0x0D, 0x00, 0x00, 0x00, 0xFF)                ; or eax, 0xFF000000
-    B.Push(0x41, 0x89, 0x02)                            ; mov [r10], eax
-    B.Push(0x49, 0x83, 0xC2, 0x04)                      ; add r10, 4
-    B.Push(0x48, 0xFF, 0xCD)                            ; dec rbp
+    B.Push(0x41, 0x0F, 0xB6, 0x02)
+    B.Push(0x41, 0x0F, 0xB6, 0x4A, 0x01)
+    B.Push(0x41, 0x0F, 0xB6, 0x52, 0x02)
+    B.Push(0x8B, 0x04, 0x83)
+    B.Push(0x23, 0x04, 0x96)
+    B.Push(0x23, 0x04, 0x8F)
+    B.Push(0xF7, 0xD8, 0x19, 0xC0)
+    B.Push(0xF7, 0xD0)
+    B.Push(0x0D, 0x00, 0x00, 0x00, 0xFF)
+    B.Push(0x41, 0x89, 0x02)
+    B.Push(0x49, 0x83, 0xC2, 0x04)
+    B.Push(0x48, 0xFF, 0xCD)
     jnzPos := B.Length()
-    B.Push(0x75, 0)                                     ; jnz pixelLoop
-    B.Push(0x4D, 0x01, 0xDA)                            ; add r10, r11
+    B.Push(0x75, 0)
+    B.Push(0x4D, 0x01, 0xDA)
     dw := w * 4
-    B.Push(0x49, 0x81, 0xEA, dw & 0xFF, (dw >> 8) & 0xFF, (dw >> 16) & 0xFF, (dw >> 24) & 0xFF)   ; sub r10, 4*w
-    B.Push(0x41, 0xFF, 0xC9)                            ; dec r9d
+    B.Push(0x49, 0x81, 0xEA, dw & 0xFF, (dw >> 8) & 0xFF, (dw >> 16) & 0xFF, (dw >> 24) & 0xFF)
+    B.Push(0x41, 0xFF, 0xC9)
     jnzRowPos := B.Length()
-    B.Push(0x75, 0)                                     ; jnz rowLoop
+    B.Push(0x75, 0)
     donePos := B.Length()
-    B.Push(0x5D, 0x5F, 0x5E, 0x5B, 0xC3)                ; pop rbp, rdi, rsi, rbx / ret
+    B.Push(0x5D, 0x5F, 0x5E, 0x5B, 0xC3)
 
-    dataPos := B.Length()                               ; указатели на таблицы каналов
+    dataPos := B.Length()
     BytesPutPtr(B, pR)
     BytesPutPtr(B, pG)
     BytesPutPtr(B, pB)
@@ -1357,7 +1086,6 @@ MaskBuildCode(w, pR, pG, pB) {
     return &CodeBuf
 }
 
-; Точный AHK-фолбэк (32-битный AHK или PrepUseNativeMask := false): исходная проверка 7 цветов.
 MaskPixelsAHK(Scan0, Stride, w, h) {
     static Black := 0xFF000000, White := 0xFFFFFFFF
 
@@ -1421,12 +1149,6 @@ MaskPixelsToBinary(pBitmap, w, h) {
     return true
 }
 
-
-
-; Порядок подготовки по умолчанию — как раньше (HighQualityBicubic-апскейл, затем маска):
-; так пиксели совпадают с исходным кодом, меняется только скорость маски.
-; PrepMaskNative := true — маска сначала в нативном разрешении (в 9 раз меньше пикселей),
-; затем NearestNeighbor-апскейл: ещё быстрее, но пиксели бинарной маски чуть другие.
 PrepareImageForOCR(pBitmap, Scale := 3) {
     global PrepMaskNative
 
@@ -1449,7 +1171,7 @@ PrepareImageForOCR(pBitmap, Scale := 3) {
             return 0
         }
         G := Gdip_GraphicsFromImage(pScaled)
-        Gdip_SetInterpolationMode(G, 5) ; NearestNeighbor — бинарную маску не размывает
+        Gdip_SetInterpolationMode(G, 5)
         Gdip_DrawImage(G, pMask, 0, 0, NewWidth, NewHeight, 0, 0, w, h)
         Gdip_DeleteGraphics(G)
         Gdip_DisposeImage(pMask)
@@ -1460,55 +1182,12 @@ PrepareImageForOCR(pBitmap, Scale := 3) {
     if (pScaled < 1)
         return 0
     G := Gdip_GraphicsFromImage(pScaled)
-    Gdip_SetInterpolationMode(G, 7) ; HighQualityBicubic
+    Gdip_SetInterpolationMode(G, 7)
     Gdip_DrawImage(G, pBitmap, 0, 0, NewWidth, NewHeight, 0, 0, w, h)
     Gdip_DeleteGraphics(G)
 
     MaskPixelsToBinary(pScaled, NewWidth, NewHeight)
     return pScaled
-}
-
-
-
-BinarizeBitmap(pBitmap, Threshold := 0.5, Invert := false) {
-    Width := Gdip_GetImageWidth(pBitmap)
-    Height := Gdip_GetImageHeight(pBitmap)
-    
-    pNewBitmap := Gdip_CreateBitmap(Width, Height)
-    G := Gdip_GraphicsFromImage(pNewBitmap)
-    
-    Contrast := 50.0 
-    
-
-    R_w := 0.299 * Contrast
-    G_w := 0.587 * Contrast
-    B_w := 0.114 * Contrast
-    
-    if (Invert) {
-
-        R_w := -R_w
-        G_w := -G_w
-        B_w := -B_w
-        Offset := Threshold * Contrast + 0.5
-    } else {
-        Offset := -Threshold * Contrast + 0.5
-    }
-        VarSetCapacity(ColorMatrix, 100, 0)
-    NumPut(R_w, ColorMatrix, 0, "Float"),  NumPut(R_w, ColorMatrix, 4, "Float"),  NumPut(R_w, ColorMatrix, 8, "Float")
-    NumPut(G_w, ColorMatrix, 20, "Float"), NumPut(G_w, ColorMatrix, 24, "Float"), NumPut(G_w, ColorMatrix, 28, "Float")
-    NumPut(B_w, ColorMatrix, 40, "Float"), NumPut(B_w, ColorMatrix, 44, "Float"), NumPut(B_w, ColorMatrix, 48, "Float")
-    NumPut(1.0, ColorMatrix, 60, "Float") 
-    NumPut(Offset, ColorMatrix, 80, "Float"), NumPut(Offset, ColorMatrix, 84, "Float"), NumPut(Offset, ColorMatrix, 88, "Float")
-    NumPut(1.0, ColorMatrix, 96, "Float")
-    
-    DllCall("gdiplus\GdipCreateImageAttributes", "UPtr*", ImageAttr)
-    DllCall("gdiplus\GdipSetImageAttributesColorMatrix", "UPtr", ImageAttr, "Int", 1, "Int", 1, "UPtr", &ColorMatrix, "UPtr", 0, "Int", 0)
-    DllCall("gdiplus\GdipDrawImageRectRect", "UPtr", G, "UPtr", pBitmap, "Float", 0, "Float", 0, "Float", Width, "Float", Height, "Float", 0, "Float", 0, "Float", Width, "Float", Height, "Int", 2, "UPtr", ImageAttr, "UPtr", 0, "UPtr", 0)
-    
-    DllCall("gdiplus\GdipDisposeImageAttributes", "UPtr", ImageAttr)
-    Gdip_DeleteGraphics(G)
-    
-    return pNewBitmap
 }
 
 CleanOCRText(Text) {
@@ -1519,7 +1198,6 @@ CleanOCRText(Text) {
     Text := StrReplace(Text, "-", "")
     Text := StrReplace(Text, "x", "х")
     Text := StrReplace(Text, "(", "")
-   
 
     Text := RegExReplace(Text, "i)((?:^|\s)[xх]\s*\d*)[зЗ]", "${1}3")
     Text := RegExReplace(Text, "i)((?:^|\s)[xх]\s*\d*)[бБ]", "${1}6")
@@ -1532,21 +1210,6 @@ CleanOCRText(Text) {
 
     return Text
 }
-
-HBitmapFromScreen(X, Y, W, H) {
-    hDC := DllCall("GetDC", "Ptr", 0, "Ptr")
-    mDC := DllCall("CreateCompatibleDC", "Ptr", hDC, "Ptr")
-    hBM := DllCall("CreateCompatibleBitmap", "Ptr", hDC, "Int", W, "Int", H, "Ptr")
-    oBM := DllCall("SelectObject", "Ptr", mDC, "Ptr", hBM, "Ptr")
-    
-    DllCall("BitBlt", "Ptr", mDC, "Int", 0, "Int", 0, "Int", W, "Int", H, "Ptr", hDC, "Int", X, "Int", Y, "UInt", 0x00CC0020)
-    
-    DllCall("SelectObject", "Ptr", mDC, "Ptr", oBM)
-    DllCall("DeleteDC", "Ptr", mDC)
-    DllCall("ReleaseDC", "Ptr", 0, "Ptr", hDC)
-    return hBM
-}
-
 
 ExitFullScreen() {
     global isRunning
@@ -1629,8 +1292,6 @@ NotificationCheck(X1, Y1, X2, Y2, Lang := "ru") {
     return 2
 }
 
-; Один опрос окна со статусом сделки, без ожидания.
-; Возвращает: 1 — «Успешно», 0 — «Отмена», 2 — сообщения нет, -1 — опрос невозможен.
 TradeStatusPoll(Lang := "ru", Force := false) {
     global isRunning, isTradeRunning, DryRun
     global TradeStatusX1, TradeStatusY1, TradeStatusX2, TradeStatusY2
@@ -1646,7 +1307,6 @@ TradeStatusPoll(Lang := "ru", Force := false) {
     if (Width <= 0 || Height <= 0)
         return -1
 
-    ; OCR стоит 150-400 мс, поэтому один и тот же кадр не читаем чаще 250 мс
     if (!Force && A_TickCount - TradeStatusCacheTick < 250)
         return TradeStatusCacheResult
 
@@ -1658,7 +1318,6 @@ TradeStatusPoll(Lang := "ru", Force := false) {
     Gdip_DisposeImage(pBitmap)
 
     RecognizedText := Trim(ocr(TempFile, Lang), " `t`r`n")
-    ; FileDelete, %TempFile%
 
     TradeStatusCacheTick := A_TickCount
     if RegExMatch(RecognizedText, "i)успешн") {
@@ -1675,7 +1334,6 @@ TradeStatusPoll(Lang := "ru", Force := false) {
     return TradeStatusCacheResult
 }
 
-; Сброс состояния статуса перед новым трейдом.
 TradeStatusReset() {
     global TradeStatusLast, TradeStatusCacheTick, TradeStatusCacheResult
     TradeStatusLast := -2
@@ -1683,14 +1341,11 @@ TradeStatusReset() {
     TradeStatusCacheResult := 2
 }
 
-; Пойман ли уже финальный статус сделки.
 TradeIsFinalStatus() {
     global TradeStatusLast
     return (TradeStatusLast = 1 || TradeStatusLast = 0) ? true : false
 }
 
-; Пауза, разбитая на куски: прерывается, как только появился статус сделки.
-; 1/0 — статус найден, 2 — время истекло, -1 — трейд остановлен.
 WaitWithStatus(Ms) {
     global isRunning, isTradeRunning
 
@@ -1706,7 +1361,6 @@ WaitWithStatus(Ms) {
     return 2
 }
 
-; Единственная точка обработки финала сделки: лог, вебхук, клик по OK, остановка трейда.
 TradeStatusAccept(st, Sig := "", Price := 0) {
     global DryRun
 
@@ -1759,76 +1413,6 @@ TradeStatus(Lang := "ru", TimeoutMs := 30000) {
     return -1
 }
 
-TestTradeStatus(TimeoutMs := 15000, Quiet := false) {
-    global pToken, TradeStatusX1, TradeStatusY1, TradeStatusX2, TradeStatusY2
-
-    ReportFile := A_ScriptDir . "\lib\OCR\TradeStatus_report.txt"
-    Text := ""
-
-    if (!InStr(ocr("ShowAvailableLanguages"), "ru")) {
-        Text := "Не установлен OCR-пакет для русского языка (Параметры -> Время и язык -> Язык)."
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestTradeStatus, %Text%
-        return false
-    }
-
-    Width := TradeStatusX2 - TradeStatusX1
-    Height := TradeStatusY2 - TradeStatusY1
-    if (Width <= 0 || Height <= 0) {
-        Text := "Некорректная зона статуса: " . TradeStatusX1 . "|" . TradeStatusY1 . "|" . Width . "|" . Height
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestTradeStatus, %Text%
-        return false
-    }
-
-    if (TimeoutMs <= 0)
-        TimeoutMs := 15000
-
-    pToken := Gdip_Startup()
-    if (!pToken)
-        return false
-
-    Text := "Зона: " . TradeStatusX1 . "|" . TradeStatusY1 . "|" . Width . "|" . Height
-    Text .= "   длительность: " . TimeoutMs . " мс`n"
-
-    StartTime := A_TickCount
-    Frame := 0
-    while (A_TickCount - StartTime < TimeoutMs) {
-        Frame++
-        pBitmap := Gdip_BitmapFromScreen(TradeStatusX1 . "|" . TradeStatusY1 . "|" . Width . "|" . Height)
-        if (pBitmap < 1)
-            break
-        FrameFile := A_ScriptDir . "\lib\OCR\TradeStatus_diag" . Frame . ".png"
-        Gdip_SaveBitmapToFile(pBitmap, FrameFile)
-        Gdip_DisposeImage(pBitmap)
-
-        Recognized := Trim(ocr(FrameFile, "ru"), " `t`r`n")
-        Verdict := "нет сообщения (2)"
-        if RegExMatch(Recognized, "i)успешн")
-            Verdict := "УСПЕХ (1)"
-        else if RegExMatch(Recognized, "i)отмен")
-            Verdict := "ОТМЕНА (0)"
-
-        Text .= "[" . Frame . "] " . Verdict . "   кадр: " . FrameFile . "`n"
-        Text .= "---------- OCR ----------`n" . Recognized . "`n-------------------------`n"
-        Sleep, 300
-    }
-    Gdip_Shutdown(pToken)
-
-    FileDelete, %ReportFile%
-    FileEncoding, UTF-8
-    FileAppend, %Text%, %ReportFile%
-
-    if (!Quiet)
-        MsgBox, 64, TestTradeStatus, %Text%
-    return true
-}
-
-
 SearchNotification() {
     global isRunning, isChecking, isPaused
     if (!isRunning || !isChecking || isPaused)
@@ -1863,7 +1447,7 @@ SearchNotification() {
 
 EnterInChat(TextToSend) {
     global isChecking, isRunning, isTradeRunning, isPaused, DryRun
-    
+
     if (!isChecking || !isRunning || isPaused)
         return
     if (isTradeRunning)
@@ -1891,9 +1475,9 @@ SearchingTrade() {
     global isRunning, isChecking, isPaused, DryRun, SetingsMsg
 
     ChatTimerFunc := Func("EnterInChat").Bind(SetingsMsg)
-    
+
     SetTimer, % ChatTimerFunc, 32000
-    
+
     EnterInChat(SetingsMsg)
 
     while (isRunning) {
@@ -1917,17 +1501,10 @@ SearchingTrade() {
     return true
 }
 
-
 startSearching() {
     global isChecking, isPaused
     isChecking := !isPaused
     SearchingTrade()
-}
-
-stopSearching() {
-    global isChecking
-    isChecking := false
-    LogMessage("Поиск на паузе")
 }
 
 leaveSquad() {
@@ -1945,597 +1522,6 @@ leaveSquad() {
     Sleep, 200
 }
 
-TestLotFromFile(Path, Region := "", Prepare := 1, Scale := 3, Quiet := false) {
-    global pToken
-    ReportFile := A_ScriptDir . "\lib\OCR\TestLot_report.txt"
-    Text := ""
-
-    if (Path = "" || !FileExist(Path)) {
-        Text := "Файл не найден: " . Path
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestLot, %Text%
-        return false
-    }
-
-    if (!InStr(ocr("ShowAvailableLanguages"), "ru")) {
-        Text := "Не установлен OCR-пакет для русского языка (Параметры -> Время и язык -> Язык)."
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestLot, %Text%
-        return false
-    }
-
-    pToken := Gdip_Startup()
-    if (!pToken) {
-        MsgBox, 16, TestLot, Не удалось запустить GDI+.
-        return false
-    }
-
-    pFull := Gdip_CreateBitmapFromFile(Path)
-    if (pFull < 1) {
-        Text := "Не удалось открыть изображение: " . Path
-        Gdip_Shutdown(pToken)
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestLot, %Text%
-        return false
-    }
-
-    FullW := Gdip_GetImageWidth(pFull)
-    FullH := Gdip_GetImageHeight(pFull)
-    if (Region = "")
-        Region := "0|605|273|265"
-    StringSplit, R, Region, |
-    X := R1 + 0, Y := R2 + 0, W := R3 + 0, H := R4 + 0
-    if (W <= 0 || H <= 0 || X + W > FullW || Y + H > FullH) {
-        Text := "Зона " . Region . " выходит за границы картинки " . FullW . "x" . FullH
-        Gdip_DisposeImage(pFull)
-        Gdip_Shutdown(pToken)
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestLot, %Text%
-        return false
-    }
-
-    pZone := Gdip_CloneBitmapArea(pFull, X, Y, W, H)
-    Gdip_DisposeImage(pFull)
-    if (pZone < 1) {
-        Gdip_Shutdown(pToken)
-        return false
-    }
-
-    if (Prepare) {
-        pOut := PrepareImageForOCR(pZone, Scale)
-        Gdip_DisposeImage(pZone)
-        if (pOut < 1) {
-            Gdip_Shutdown(pToken)
-            return false
-        }
-    } else {
-        pOut := pZone
-    }
-
-    OutPng := A_ScriptDir . "\lib\OCR\TestLot_debug.png"
-    Gdip_SaveBitmapToFile(pOut, OutPng)
-    Gdip_DisposeImage(pOut)
-
-    Raw := ocr(OutPng, "ru")
-    Gdip_Shutdown(pToken)
-
-    Text := "Файл: " . Path . "`nЗона: " . Region . "  (prepare=" . Prepare . ", scale=" . Scale . ")`n"
-    Text .= "---------- OCR ----------`n" . Raw . "`n---------- Разбор ----------`n"
-
-    Sum := 0
-    OkCount := 0
-    BadCount := 0
-    Sig := ""
-    TrimmedRaw := Trim(Raw, " `t`r`n")
-    Loop, Parse, TrimmedRaw, `n, `r
-    {
-        Line := CleanOCRText(A_LoopField)
-        if (Line = "")
-            continue
-        ItemSum := CalculatingSumItem(Line, ItemName, ItemQty, QtyGuessed)
-        if (ItemSum = "") {
-            BadCount++
-            Text .= "ОШИБКА  [" . Line . "]  (имя не в справочнике / количество не разобрано)`n"
-        } else {
-            OkCount++
-            Sig .= ItemName . " x " . ItemQty . ";"
-            Sum += ItemSum
-            Text .= "OK      [" . ItemName . " x " . ItemQty . "] = " . ItemSum . (QtyGuessed ? "   (кол-во не распознано -> x1)" : "") . "`n"
-        }
-    }
-
-    Text .= "---------- Итог ----------`n"
-    Text .= "Подпись лота: " . (Sig = "" ? "(пусто)" : Sig) . "`n"
-    Text .= "Сумма: " . Round(Sum, 2) . "   строк OK: " . OkCount . ", ошибок: " . BadCount . "`n"
-    if (Sig = "" || BadCount > 0)
-        Text .= "ВЫВОД: в бою такой лот был бы ОТКЛОНЁН (защита от занижения/подмены).`n"
-    else
-        Text .= "ВЫВОД: в бою такой лот был бы принят по этой сумме.`n"
-    Text .= "Отладочная картинка: " . OutPng
-
-    FileDelete, %ReportFile%
-    FileEncoding, UTF-8
-    FileAppend, %Text%, %ReportFile%
-
-    if (!Quiet)
-        MsgBox, 64, TestLot, %Text%
-    return (Sig != "" && BadCount = 0)
-}
-
-TestParseFromFile(Path, Quiet := false) {
-    ReportFile := A_ScriptDir . "\lib\OCR\TestParse_report.txt"
-    Text := ""
-
-    if (Path = "" || !FileExist(Path)) {
-        Text := "Файл не найден: " . Path
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestParse, %Text%
-        return false
-    }
-
-    FileEncoding, UTF-8
-    FileRead, Raw, %Path%
-    TrimmedRaw := Trim(Raw, " `t`r`n")
-    if (TrimmedRaw = "") {
-        Text := "Файл пуст: " . Path
-        FileDelete, %ReportFile%
-        FileAppend, %Text%, %ReportFile%
-        if (!Quiet)
-            MsgBox, 16, TestParse, %Text%
-        return false
-    }
-
-    Text := "Файл: " . Path . "`n---------- Разбор ----------`n"
-    Sum := 0
-    OkCount := 0
-    BadCount := 0
-    Sig := ""
-    Loop, Parse, TrimmedRaw, `n, `r
-    {
-        Orig := Trim(A_LoopField, " `t`r`n")
-        if (Orig = "")
-            continue
-        Line := CleanOCRText(Orig)
-        ItemSum := CalculatingSumItem(Line, ItemName, ItemQty, QtyGuessed)
-        if (ItemSum = "") {
-            BadCount++
-            Text .= "ОШИБКА  [" . Orig . "]`n"
-        } else {
-            OkCount++
-            Sig .= ItemName . " x " . ItemQty . ";"
-            Sum += ItemSum
-            Text .= "OK      [" . ItemName . " x " . ItemQty . "] = " . ItemSum . (QtyGuessed ? "   (кол-во не распознано -> x1)" : "") . "    <= " . Orig . "`n"
-        }
-    }
-
-    Text .= "---------- Итог ----------`n"
-    Text .= "Подпись лота: " . (Sig = "" ? "(пусто)" : Sig) . "`n"
-    Text .= "Сумма: " . Round(Sum, 2) . "   строк OK: " . OkCount . ", ошибок: " . BadCount . "`n"
-    if (Sig = "" || BadCount > 0)
-        Text .= "ВЫВОД: в бою такой лот был бы ОТКЛОНЁН.`n"
-    else
-        Text .= "ВЫВОД: в бою такой лот был бы принят по этой сумме.`n"
-
-    FileDelete, %ReportFile%
-    FileEncoding, UTF-8
-    FileAppend, %Text%, %ReportFile%
-
-    if (!Quiet)
-        MsgBox, 64, TestParse, %Text%
-    return (Sig != "" && BadCount = 0)
-}
-
-TestPriceFromFile(Region := "", Quiet := false) {
-    global pToken, PriceFieldX1, PriceFieldY1, PriceFieldX2, PriceFieldY2
-    Out := A_ScriptDir . "\lib\OCR\TestPrice_report.txt"
-    Text := ""
-
-    if (Region = "")
-        Region := PriceFieldX1 . "|" . PriceFieldY1 . "|" . (PriceFieldX2 - PriceFieldX1) . "|" . (PriceFieldY2 - PriceFieldY1)
-
-    if (!InStr(ocr("ShowAvailableLanguages"), "ru")) {
-        Text := "Не установлен OCR-пакет для русского языка."
-        FileDelete, %Out%
-        FileAppend, %Text%, %Out%
-        if (!Quiet)
-            MsgBox, 16, TestPrice, %Text%
-        return false
-    }
-
-    pToken := Gdip_Startup()
-    if (!pToken)
-        return false
-
-    pZone := Gdip_BitmapFromScreen(Region)
-    if (pZone < 1) {
-        Gdip_Shutdown(pToken)
-        Text := "Не удалось снять зону экрана: " . Region
-        FileDelete, %Out%
-        FileAppend, %Text%, %Out%
-        if (!Quiet)
-            MsgBox, 16, TestPrice, %Text%
-        return false
-    }
-
-    CropFile := A_ScriptDir . "\lib\OCR\TestPrice_crop.png"
-    Gdip_SaveBitmapToFile(pZone, CropFile)
-    Val := ReadPriceFromBitmap(pZone)
-    Gdip_DisposeImage(pZone)
-    Gdip_Shutdown(pToken)
-
-    Text := "Зона экрана: " . Region . "`n"
-    if (Val >= 0)
-        Text .= "Распознано: " . Val . "`n"
-    else
-        Text .= "НЕ РАСПОЗНАНО (читаемых цифр в зоне нет)`n"
-    Text .= "Кроп зоны: lib\OCR\TestPrice_crop.png`nВарианты OCR: lib\OCR\PriceField_read1..3.png"
-
-    FileDelete, %Out%
-    FileEncoding, UTF-8
-    FileAppend, %Text%, %Out%
-
-    if (!Quiet)
-        MsgBox, 64, TestPrice, %Text%
-    return (Val >= 0)
-}
-
-GrabScreen(Out := "", Quiet := false) {
-    global pToken
-    if (Out = "")
-        Out := A_ScriptDir . "\lib\OCR\grab.png"
-    pToken := Gdip_Startup()
-    if (!pToken)
-        return false
-    pBitmap := Gdip_BitmapFromScreen(0)
-    if (pBitmap < 1) {
-        Gdip_Shutdown(pToken)
-        return false
-    }
-    W := Gdip_GetImageWidth(pBitmap)
-    H := Gdip_GetImageHeight(pBitmap)
-    Gdip_SaveBitmapToFile(pBitmap, Out)
-    Gdip_DisposeImage(pBitmap)
-    Gdip_Shutdown(pToken)
-    if (!Quiet)
-        MsgBox, 64, Grab, Снимок сохранён:`n%Out%`n%W%x%H%
-    return true
-}
-
-; Разбор текста OCR в сумму лота (для бенчмарка).
-BenchParseSum(Text, ByRef Sig) {
-    Sig := ""
-    Total := 0
-    Loop, Parse, Text, `n, `r
-    {
-        Line := CleanOCRText(A_LoopField)
-        if (Line = "")
-            continue
-        ItemSum := CalculatingSumItem(Line, ItemName, ItemQty, QtyGuessed)
-        if (ItemSum = "") {
-            Sig .= "ERR(" . Line . ");"
-            continue
-        }
-        Sig .= ItemName . " x " . ItemQty . ";"
-        Total += ItemSum
-    }
-    return Round(Total, 2)
-}
-
-; Сверка двух масок: число черных пикселей и координата первого расхождения.
-MaskCompare(pRef, pTest, w, h) {
-    static Black := 0xFF000000
-
-    E := Gdip_LockBits(pRef, 0, 0, w, h, SR, PR, DR)
-    if (E)
-        return "lock ref E=" . E
-    E := Gdip_LockBits(pTest, 0, 0, w, h, ST, PT, DT)
-    if (E) {
-        Gdip_UnlockBits(pRef, DR)
-        return "lock test E=" . E
-    }
-
-    cRef := 0, cTest := 0, Res := ""
-    Loop, %h% {
-        y := A_Index - 1
-        off := 0
-        Loop, %w% {
-            a := NumGet(PR + y * SR + off, "UInt")
-            b := NumGet(PT + y * ST + off, "UInt")
-            if (a = Black)
-                cRef++
-            if (b = Black)
-                cTest++
-            if (a != b && Res = "")
-                Res := "первое расхождение x=" . (off // 4) . " y=" . y . " ref=" . Format("{:08X}", a) . " test=" . Format("{:08X}", b)
-            off += 4
-        }
-    }
-
-    Gdip_UnlockBits(pRef, DR)
-    Gdip_UnlockBits(pTest, DT)
-    return (Res = "" ? "совпадает, черных " . cRef : Res . ", черных ref=" . cRef . " test=" . cTest)
-}
-
-; Сверка нативной маски с AHK-фолбэком: число черных пикселей и первое расхождение.
-BenchMaskCheck(pSrc, w, h) {
-    global PrepUseNativeMask
-
-    pAHK := Gdip_CloneBitmapArea(pSrc, 0, 0, w, h)
-    pNat := Gdip_CloneBitmapArea(pSrc, 0, 0, w, h)
-    if (pAHK < 1 || pNat < 1)
-        return "нет клона"
-
-    PrepUseNativeMask := false
-    MaskPixelsToBinary(pAHK, w, h)
-    PrepUseNativeMask := true
-    MaskPixelsToBinary(pNat, w, h)
-
-    Res := MaskCompare(pAHK, pNat, w, h)
-    Gdip_DisposeImage(pAHK)
-    Gdip_DisposeImage(pNat)
-    return Res
-}
-
-; Случайный шум для проверки нативной маски на широком диапазоне значений каналов.
-BenchNoiseBitmap(w, h) {
-    pBmp := Gdip_CreateBitmap(w, h)
-    if (pBmp < 1)
-        return 0
-    if (Gdip_LockBits(pBmp, 0, 0, w, h, Stride, Scan0, BD)) {
-        Gdip_DisposeImage(pBmp)
-        return 0
-    }
-    s := 12345
-    Loop, %h% {
-        row := Scan0 + (A_Index - 1) * Stride
-        off := 0
-        Loop, %w% {
-            s := Mod(s * 1103515245 + 12345, 2147483648)
-            NumPut(0xFF000000 | (((s >> 16) & 0xFF) << 16) | (((s >> 8) & 0xFF) << 8) | (s & 0xFF), row + off, "UInt")
-            off += 4
-        }
-    }
-    Gdip_UnlockBits(pBmp, BD)
-    return pBmp
-}
-
-BenchLot(SrcPath := "", Iters := 5, Quiet := false) {
-    global pToken, PrepMaskNative, PrepUseNativeMask
-
-    ReportFile := A_ScriptDir . "\lib\OCR\Bench_report.txt"
-    LogFile := A_ScriptDir . "\lib\OCR\Bench_progress.txt"
-    W := 273, H := 265
-    if (Iters < 1)
-        Iters := 5
-    PrepIters := (Iters < 5 ? 5 : Iters)   ; A_TickCount квантуется ~16 мс, для быстрых путей нужно несколько прогонов
-
-    FileDelete, %LogFile%
-    FileEncoding, UTF-8
-    FileAppend, старт`n, %LogFile%
-
-    pToken := Gdip_Startup()
-    if (!pToken) {
-        MsgBox, 16, BenchLot, Не удалось запустить GDI+.
-        return false
-    }
-
-    pFull := 0
-    if (SrcPath != "") {
-        pFull := Gdip_CreateBitmapFromFile(SrcPath)
-        if (pFull < 1) {
-            Gdip_Shutdown(pToken)
-            Text := "Не удалось открыть изображение: " . SrcPath
-            FileDelete, %ReportFile%
-            FileEncoding, UTF-8
-            FileAppend, %Text%, %ReportFile%
-            if (!Quiet)
-                MsgBox, 16, BenchLot, %Text%
-            return false
-        }
-        FW := Gdip_GetImageWidth(pFull)
-        FH := Gdip_GetImageHeight(pFull)
-        if (FW < W)
-            W := FW
-        if (FH < H)
-            H := FH
-        CY := (FH >= H + 605) ? 605 : 0
-        pSrc := Gdip_CloneBitmapArea(pFull, 0, CY, W, H)
-        Gdip_DisposeImage(pFull)
-        SrcLabel := SrcPath . "  зона 0|" . CY . "|" . W . "|" . H
-    } else {
-        pSrc := Gdip_CreateBitmap(W, H)
-        if (pSrc >= 1) {
-            G := Gdip_GraphicsFromImage(pSrc)
-            Gdip_GraphicsClear(G, 0xFF1E1E1E)
-            Colors := [0xC1A755, 0xBB4851, 0xAB5894, 0x6C68AF, 0xB2B2B2, 0x56A556, 0x949494]
-            y := 8, i := 0
-            while (y < H - 14) {
-                i++
-                Brush := Gdip_BrushCreateSolid(0xFF000000 + Colors[Mod(i - 1, 7) + 1])
-                Gdip_FillRectangle(G, Brush, 6, y, W - 40 - Mod(i * 37, 120), 9)
-                Gdip_DeleteBrush(Brush)
-                y += 26
-            }
-            Gdip_DeleteGraphics(G)
-        }
-        SrcLabel := "синтетика " . W . "x" . H
-    }
-
-    if (pSrc < 1) {
-        Gdip_Shutdown(pToken)
-        return false
-    }
-    FileAppend, источник ok`n, %LogFile%
-
-    Mode := PrepMaskNative, ModeNat := PrepUseNativeMask
-
-    ; baseline: старый порядок (апскейл -> маска) + AHK-цикл маски
-    PrepMaskNative := false
-    PrepUseNativeMask := false
-    pWarm := PrepareImageForOCR(pSrc, 3)
-    if (pWarm >= 1)
-        Gdip_DisposeImage(pWarm)
-    Start := A_TickCount
-    Loop, %PrepIters% {
-        pOut := PrepareImageForOCR(pSrc, 3)
-        if (pOut >= 1)
-            Gdip_DisposeImage(pOut)
-    }
-    MsOld := Round((A_TickCount - Start) / PrepIters, 1)
-    FileAppend, старый путь ok (%MsOld% мс)`n, %LogFile%
-
-    ; тот же порядок, но маска нативная: пиксели идентичны оригиналу
-    PrepMaskNative := false
-    PrepUseNativeMask := true
-    Start := A_TickCount
-    Loop, %PrepIters% {
-        pOut := PrepareImageForOCR(pSrc, 3)
-        if (pOut >= 1)
-            Gdip_DisposeImage(pOut)
-    }
-    MsExact := Round((A_TickCount - Start) / PrepIters, 1)
-    FileAppend, точный путь ok (%MsExact% мс)`n, %LogFile%
-
-    ; новый порядок: маска в нативном разрешении (нативный код) -> NearestNeighbor-апскейл
-    PrepMaskNative := true
-    PrepUseNativeMask := true
-    Start := A_TickCount
-    Loop, %PrepIters% {
-        pOut := PrepareImageForOCR(pSrc, 3)
-        if (pOut >= 1)
-            Gdip_DisposeImage(pOut)
-    }
-    MsNew := Round((A_TickCount - Start) / PrepIters, 1)
-    FileAppend, новый путь ok (%MsNew% мс)`n, %LogFile%
-
-    ; маска отдельно: AHK-цикл против нативного
-    pM := Gdip_CloneBitmapArea(pSrc, 0, 0, W, H)
-    PrepUseNativeMask := false
-    Start := A_TickCount
-    MaskPixelsToBinary(pM, W, H)
-    MsMaskAHK := A_TickCount - Start
-    Gdip_DisposeImage(pM)
-
-    Start := A_TickCount
-    Loop, 10 {
-        pM := Gdip_CloneBitmapArea(pSrc, 0, 0, W, H)
-        PrepUseNativeMask := true
-        MaskPixelsToBinary(pM, W, H)
-        Gdip_DisposeImage(pM)
-    }
-    MsMaskNative := Round((A_TickCount - Start) / 10, 2)
-    FileAppend, маска ok (AHK %MsMaskAHK% мс / нативная %MsMaskNative% мс)`n, %LogFile%
-
-    CanOcr := InStr(ocr("ShowAvailableLanguages"), "ru")
-    OldText := "", NewText := "", ExactText := ""
-    OldSig := "", NewSig := "", ExactSig := ""
-    OldSum := 0, NewSum := 0, ExactSum := 0
-    OldPng := A_ScriptDir . "\lib\OCR\Bench_old.png"
-    NewPng := A_ScriptDir . "\lib\OCR\Bench_new.png"
-    ExactPng := A_ScriptDir . "\lib\OCR\Bench_exact.png"
-
-    if (CanOcr) {
-        PrepMaskNative := false
-        PrepUseNativeMask := false
-        pOut := PrepareImageForOCR(pSrc, 3)
-        if (pOut >= 1) {
-            Gdip_SaveBitmapToFile(pOut, OldPng)
-            Gdip_DisposeImage(pOut)
-            OldText := Trim(ocr(OldPng, "ru"), " `t`r`n")
-            OldSum := BenchParseSum(OldText, OldSig)
-        }
-
-        PrepMaskNative := false
-        PrepUseNativeMask := true
-        pOut := PrepareImageForOCR(pSrc, 3)
-        if (pOut >= 1) {
-            Gdip_SaveBitmapToFile(pOut, ExactPng)
-            Gdip_DisposeImage(pOut)
-            ExactText := Trim(ocr(ExactPng, "ru"), " `t`r`n")
-            ExactSum := BenchParseSum(ExactText, ExactSig)
-        }
-
-        PrepMaskNative := true
-        PrepUseNativeMask := true
-        pOut := PrepareImageForOCR(pSrc, 3)
-        if (pOut >= 1) {
-            Gdip_SaveBitmapToFile(pOut, NewPng)
-            Gdip_DisposeImage(pOut)
-            NewText := Trim(ocr(NewPng, "ru"), " `t`r`n")
-            NewSum := BenchParseSum(NewText, NewSig)
-        }
-    }
-
-    ; самопроверка нативной маски на кадре, на увеличенной копии (как в бою) и на шуме
-    FileAppend, ocr ok`n, %LogFile%
-    CheckText := "кадр: " . BenchMaskCheck(pSrc, W, H)
-    FileAppend, проверка кадра ok`n, %LogFile%
-
-    pBig := Gdip_CreateBitmap(W * 3, H * 3)
-    if (pBig >= 1) {
-        G := Gdip_GraphicsFromImage(pBig)
-        Gdip_SetInterpolationMode(G, 7)
-        Gdip_DrawImage(G, pSrc, 0, 0, W * 3, H * 3, 0, 0, W, H)
-        Gdip_DeleteGraphics(G)
-        CheckText .= "`nувеличено 3x: " . BenchMaskCheck(pBig, W * 3, H * 3)
-        Gdip_DisposeImage(pBig)
-    }
-    FileAppend, проверка 3x ok`n, %LogFile%
-
-    pNoise := BenchNoiseBitmap(W, H)
-    if (pNoise >= 1) {
-        CheckText .= "`nшум: " . BenchMaskCheck(pNoise, W, H)
-        Gdip_DisposeImage(pNoise)
-    }
-
-    Gdip_DisposeImage(pSrc)
-    PrepMaskNative := Mode
-    PrepUseNativeMask := ModeNat
-    Gdip_Shutdown(pToken)
-
-    Text := "Зона: " . SrcLabel . "   итераций: " . PrepIters . "`n"
-    Text .= "prepare оригинал (апскейл -> маска, AHK): " . MsOld . " мс`n"
-    Text .= "prepare по умолчанию (апскейл -> нативная маска): " . MsExact . " мс`n"
-    Text .= "prepare быстрый (нативная маска -> апскейл): " . MsNew . " мс`n"
-    Text .= "ускорение: x" . Round(MsOld / (MsExact > 0 ? MsExact : 1), 2) . " (пиксели идентичны оригиналу)`n"
-    Text .= "маска: AHK " . MsMaskAHK . " мс, нативная " . MsMaskNative . " мс`n"
-    Text .= "проверка нативной маски: " . CheckText . "`n"
-    if (CanOcr) {
-        Text .= "`n---------- OCR оригинал ----------`n" . (OldText = "" ? "(пусто)" : OldText) . "`n"
-        Text .= "---------- OCR по умолчанию ----------`n" . (ExactText = "" ? "(пусто)" : ExactText) . "`n"
-        Text .= "---------- OCR быстрый ----------`n" . (NewText = "" ? "(пусто)" : NewText) . "`n"
-        Text .= "Сумма оригинал: " . OldSum . "  [" . OldSig . "]`n"
-        Text .= "Сумма по умолчанию: " . ExactSum . "  [" . ExactSig . "]`n"
-        Text .= "Сумма быстрый: " . NewSum . "  [" . NewSig . "]`n"
-        Text .= "Подписи оригинал/по умолчанию: " . (OldSig = ExactSig ? "да" : "НЕТ") . "`n"
-        Text .= "Подписи оригинал/быстрый: " . (OldSig = NewSig ? "да" : "НЕТ") . "`n"
-    } else {
-        Text .= "`nOCR для ru недоступен — пропущен (Параметры -> Время и язык -> Язык).`n"
-    }
-    Text .= "Картинки: lib\OCR\Bench_old.png / Bench_exact.png / Bench_new.png"
-
-    FileDelete, %ReportFile%
-    FileEncoding, UTF-8
-    FileAppend, %Text%, %ReportFile%
-    FileDelete, %LogFile%
-
-    if (!Quiet)
-        MsgBox, 64, BenchLot, %Text%
-    return true
-}
-
-; Игра может запускаться как stalzone.exe (Steam), так и stalzonew.exe (лаунчер).
-; Все проверки окна игры идут через эти обёртки.
 GameWinHwnd() {
     if (h := WinExist("ahk_exe stalzone.exe"))
         return h
@@ -2575,101 +1561,6 @@ ClickInGame(X, Y) {
     return true
 }
 
-ReadPriceField(Expected := 0) {
-    global PriceFieldX1, PriceFieldY1, PriceFieldX2, PriceFieldY2
-    W := PriceFieldX2 - PriceFieldX1
-    H := PriceFieldY2 - PriceFieldY1
-    if (W <= 0 || H <= 0)
-        return -1
-
-    pBitmap := Gdip_BitmapFromScreen(PriceFieldX1 . "|" . PriceFieldY1 . "|" . W . "|" . H)
-    if (pBitmap < 1)
-        return -1
-
-    Gdip_SaveBitmapToFile(pBitmap, A_ScriptDir . "\lib\OCR\PriceField_raw.png")
-
-    Val := ReadPriceFromBitmap(pBitmap, Expected)
-    Gdip_DisposeImage(pBitmap)
-    return Val
-}
-
-ReadPriceFromBitmap(pBitmap, Expected := 0) {
-    Found := -1
-    Loop, 3 {
-        Mode := A_Index
-        pOut := OcrPrepare(pBitmap, 3, Mode)
-        if (pOut < 1)
-            continue
-        Val := OcrBitmapToNumber(pOut, Mode)
-        Gdip_DisposeImage(pOut)
-        if (Val < 0)
-            continue
-        if (Expected > 0 && Val = Expected)
-            return Val
-        if (Found < 0)
-            Found := Val
-    }
-    return Found
-}
-
-OcrPrepare(pBitmap, Scale, Mode) {
-    W := Gdip_GetImageWidth(pBitmap)
-    H := Gdip_GetImageHeight(pBitmap)
-    if (W <= 0 || H <= 0)
-        return 0
-
-    SW := W * Scale
-    SH := H * Scale
-    pOut := Gdip_CreateBitmap(SW, SH)
-    if (pOut < 1)
-        return 0
-    G := Gdip_GraphicsFromImage(pOut)
-    Gdip_SetInterpolationMode(G, 7)
-    Gdip_DrawImage(G, pBitmap, 0, 0, SW, SH, 0, 0, W, H)
-    Gdip_DeleteGraphics(G)
-
-    Gdip_LockBits(pOut, 0, 0, SW, SH, Stride, Scan0, BitmapData)
-    Loop, %SH% {
-        y := A_Index - 1
-        Loop, %SW% {
-            x := A_Index - 1
-            argb := Gdip_GetLockBitPixel(Scan0, x, y, Stride)
-            L := 0.299 * ((argb >> 16) & 0xFF) + 0.587 * ((argb >> 8) & 0xFF) + 0.114 * (argb & 0xFF)
-            if (Mode = 1) {
-                Gdip_SetLockBitPixel(0xFF000000 | (argb & 0xFFFFFF), Scan0, x, y, Stride)
-            } else {
-                isDark := (L < 128)
-                if (Mode = 2)
-                    isDark := !isDark
-                Gdip_SetLockBitPixel(isDark ? 0xFF000000 : 0xFFFFFFFF, Scan0, x, y, Stride)
-            }
-        }
-    }
-    Gdip_UnlockBits(pOut, BitmapData)
-    return pOut
-}
-
-OcrBitmapToNumber(pBitmap, Variant) {
-    File := A_ScriptDir . "\lib\OCR\PriceField_read" . Variant . ".png"
-    Gdip_SaveBitmapToFile(pBitmap, File)
-    return OcrTextToNumber(ocr(File, "ru"))
-}
-
-OcrTextToNumber(Str) {
-    Str := RegExReplace(Str, "\s+", "")
-    Str := RegExReplace(Str, "[oOоО]", "0")
-    Str := RegExReplace(Str, "[lI|]", "1")
-    Str := RegExReplace(Str, "[аА]", "2")
-    Str := RegExReplace(Str, "[зЗ]", "3")
-    Str := RegExReplace(Str, "[чЧ]", "4")
-    Str := RegExReplace(Str, "[sS]", "5")
-    Str := RegExReplace(Str, "[бБ]", "6")
-    Str := RegExReplace(Str, "[вВB]", "8")
-    Str := RegExReplace(Str, "[gqGQ]", "9")
-    Str := RegExReplace(Str, "[^\d]", "")
-    return (Str = "" ? -1 : Str + 0)
-}
-
 EnterPrice(Price) {
     global isRunning, isTradeRunning, SetingsCur, VerifyPriceField, DryRun, PriceFieldClickX, PriceFieldClickY
     if (!isRunning || !isTradeRunning)
@@ -2701,7 +1592,7 @@ EnterPrice(Price) {
             LogMessage("Цена введена: " . Price . " (без проверки поля)")
             return true
         }
-        
+
     }
     return false
 }
@@ -3021,7 +1912,6 @@ tradeBot() {
         if (!isRunning || !isTradeRunning)
             return
 
-        ; статус сделки проверяется на каждой фазе, а не только в конце
         if (TradeIsFinalStatus()) {
             TradeStatusAccept(TradeStatusLast, CurrentSig, CurrentPrice)
             return
@@ -3166,8 +2056,6 @@ tradeBot() {
     }
 }
 
-; Ожидание после завершения трейда: следим за иконкой нового предложения.
-; true — предложение на экране (поиск возобновляем сразу), false — время вышло или ожидание прервано.
 WaitNewOffer(Sec) {
     global isRunning, isPaused, DryRun
 
@@ -3194,7 +2082,6 @@ WaitNewOffer(Sec) {
                 return true
             }
         }
-        ; спим не дольше оставшегося времени, чтобы не перебегать заданные секунды
         Remaining := Sec * 1000 - (A_TickCount - StartTime)
         if (Remaining <= 0)
             break
@@ -3209,7 +2096,6 @@ stopTrade() {
     if (!isTradeRunning)
         return
     isTradeRunning := false
-    ; пауза поиска на время уборки: таймер чата не должен печатать, пока открыто окно обмена
     isChecking := false
     LogMessage("Заканчиваю трейд")
 
@@ -3217,7 +2103,6 @@ stopTrade() {
     Sleep, 200
 
     if (isRunning && !isPaused) {
-        ; после сделки (успех, отмена или ошибка) ждём новое предложение
         if (PostTradeWaitEnable && PostTradeWaitSec + 0 > 0) {
             LogMessage("Жду новое предложение (" . PostTradeWaitSec . " сек)")
             if (WaitNewOffer(PostTradeWaitSec + 0))
@@ -3244,14 +2129,6 @@ AbortTrade(Reason) {
     stopTrade()
 }
 
-
-
-
-WaitForTradeVerification(timeoutMs) {
-    vr := TradeVerification(timeoutMs)
-    return (vr = 1)
-}
-
 startTrade() {
     global isTradeRunning
     if (!isTradeRunning) {
@@ -3262,16 +2139,12 @@ startTrade() {
     }
 }
 
-
-
 MacroLoop() {
     global isWorkerActive
     isWorkerActive := true
 
     if (isRunning) {
         LogMessage("Начало работы макроса")
-        ; TestPriceFromFile("0|605|275|275")
-        ; startTrade()
 
         ExitFullScreen()
         Sleep, 2000
@@ -3287,9 +2160,3 @@ ExitFunc() {
     global pToken
     Gdip_Shutdown(pToken)
 }
-
-^!Esc::
-ExitApp
-
-GuiClose:
-ExitApp
