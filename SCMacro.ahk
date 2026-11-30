@@ -1651,22 +1651,17 @@ TradeVerification(TimeoutMs := 0, WatchStatus := true) {
 
 GetItemPrice(itemName) {
     iniSelected := A_ScriptDir . "\config\SelectedItems.ini"
-    iniPrices := A_ScriptDir . "\config\Prices.ini"
     val := ""
     if FileExist(iniSelected) {
         IniRead, val, %iniSelected%, Selected, %itemName%, ERROR
         if (val = "ERROR")
             val := ""
     }
-    if (val = "") {
-        if FileExist(iniPrices)
-            IniRead, val, %iniPrices%, Prices, %itemName%, 0
-    }
-    if (val = "" || val = "ERROR")
-        return 0
+    if (val = "")
+        return 1
     StringReplace, val, val, `,, ., All
     if !RegExMatch(val, "^\d+(\.\d+)?$")
-        return 0
+        return 1
     return val + 0
 }
 
@@ -2134,7 +2129,7 @@ startTrade() {
     if (!isTradeRunning) {
         isTradeRunning := true
         LogMessage("Начинаю трейд")
-        Sleep, 2000
+        Sleep, 10000
         tradeBot()
     }
 }
