@@ -43,6 +43,7 @@ global TradeStatusLast := -2
 global TradeStatusCacheTick := 0
 global TradeStatusCacheResult := 2
 
+global WaitStartSearchSec := 10
 global DryRun := 0
 global VerifyPriceField := 0
 global PrepMaskNative := false
@@ -431,12 +432,11 @@ OpenSetingsWindowGifts() {
     global
 
     giftsList := []
-    giftsList.Push(Object("name", "Подарок 1"))
-    giftsList.Push(Object("name", "Подарок 2"))
-    giftsList.Push(Object("name", "Подарок 3"))
-    giftsList.Push(Object("name", "Кейс 1"))
-    giftsList.Push(Object("name", "Кейс 2"))
-    giftsList.Push(Object("name", "Кейс 3"))
+    giftsList.Push(Object("name", "Огромный подарок"))
+    giftsList.Push(Object("name", "Большой подарок"))
+    giftsList.Push(Object("name", "Обычный подарок"))
+    giftsList.Push(Object("name", "Маленький подарок"))
+    giftsList.Push(Object("name", "Скромный подарок"))
 
     _giftsGroups := []
     _giftsGroups.Push(Object("title", "Подарки и кейсы", "list", giftsList, "cardX", 16, "cardY", 76, "cardW", 608, "cardH", 197, "chkX", 32, "chkW", 390, "editX", 440, "editW", 160, "startY", 116, "step", 25))
@@ -554,13 +554,21 @@ Gui, Add, Edit, x34 y130 w560 h26 -E0x200 +Border vInputMsg, %SetingsMsg%
 GuiControl, +Limit, InputMsg
 
 Gui, Font, s9 bold c9CA3AF, Segoe UI
-Gui, Add, Text, x34 y242 w560 h16 +BackgroundTrans, ОЖИДАНИЕ ПОСЛЕ ТРЕЙДА (0 — не ждать)
-Gui, Font, s10 c9CA3AF, Segoe UI
-Gui, Add, CheckBox, x36 y268 w200 h22 +BackgroundTrans vPostTradeWaitEnable, Ждать новое предложение
+Gui, Add, Text, x34 y180 w560 h16 +BackgroundTrans, ОЖИДАНИЕ ПОСЛЕ НАЧАЛА ТРЕЙДА
 Gui, Font, s10 c1F2937, Segoe UI
-Gui, Add, Edit, x246 y266 w70 h26 -E0x200 +Border vInputPostTradeWait, %PostTradeWaitSec%
+Gui, Add, Edit, x260 y175 w70 h26 -E0x200 +Border vInputWaitStartSearch, %WaitStartSearchSec%
 Gui, Font, s9 c9CA3AF, Segoe UI
-Gui, Add, Text, x326 y270 w60 h18 +BackgroundTrans, сек
+Gui, Add, Text, x335 y178 w60 h18 +BackgroundTrans, сек
+Gui, Font, s8 normal c6B7280, Segoe UI
+
+Gui, Font, s9 bold c9CA3AF, Segoe UI
+Gui, Add, Text, x34 y215 w560 h16 +BackgroundTrans, ОЖИДАНИЕ ПОСЛЕ ТРЕЙДА (0 — не ждать)
+Gui, Font, s10 c9CA3AF, Segoe UI
+Gui, Add, CheckBox, x36 y241 w200 h22 +BackgroundTrans vPostTradeWaitEnable, Ждать новое предложение
+Gui, Font, s10 c1F2937, Segoe UI
+Gui, Add, Edit, x246 y239 w70 h26 -E0x200 +Border vInputPostTradeWait, %PostTradeWaitSec%
+Gui, Font, s9 c9CA3AF, Segoe UI
+Gui, Add, Text, x326 y243 w60 h18 +BackgroundTrans, сек
 Gui, Font, s8 normal c6B7280, Segoe UI
 
 Gui, Font, s10 bold, Segoe UI
@@ -684,6 +692,7 @@ ResumeMacro() {
     Gui, 1:Hide
     GuiControl, 1:, StartButton, ⏸ ПАУЗА
     GuiControl, 1:+BackgroundFF5555, StartButton
+    ActivateGame()
     Gui, Log:Show, NoActivate
 }
 
@@ -692,7 +701,7 @@ SaveInput() {
     global WebHookCheckBox
     global WebHookCheckBoxScreenshotTrade
     global PostTradeWaitSec, PostTradeWaitEnable
-
+    global WaitStartSearchSec
     GuiControlGet, SetingsMsg,, InputMsg
     SetingsMsg := Trim(SetingsMsg)
     GuiControlGet, PostTradeWaitSec,, InputPostTradeWait
@@ -701,6 +710,9 @@ SaveInput() {
     PostTradeWaitEnable := PostTradeWaitEnable ? 1 : 0
     GuiControlGet, WebHookURL,, InputWebHook
     WebHookURL := Trim(WebHookURL)
+    GuiControlGet, WaitStartSearchSec,, InputWaitStartSearch
+    WaitStartSearchSec := Trim(WaitStartSearchSec)
+    
 
     ConfigFolder := A_ScriptDir . "\config"
     ConfigFile := ConfigFolder . "\macro_settings.ini"
@@ -714,6 +726,7 @@ SaveInput() {
         IniWrite, 0, %ConfigFile%, Settings, Canspend
         IniWrite, 30, %ConfigFile%, Settings, PostTradeWait
         IniWrite, 1, %ConfigFile%, Settings, PostTradeWaitEnable
+        IniWrite, 30, %ConfigFile%, Settings, WaitStartSearch
         IniWrite, %A_Space%, %ConfigFile%, WebHook, DiscordWebHookURL
         IniWrite, False, %ConfigFile%, WebHook, WebHookEnable
         IniWrite, False, %ConfigFile%, WebHook, WebHookScreenshotTrade
@@ -744,8 +757,20 @@ SaveInput() {
         MsgBox, 16, Ошибка, Ожидание после трейда: допустимо от 0 до 600 секунд!
         return
     }
+    if WaitStartSearchSec is not integer
+    {
+        MsgBox, 16, Ошибка, В поле "Ожидание после начала трейда" должно быть целое число секунд!
+        return
+    }
+    if (WaitStartSearchSec + 0 < 0 || WaitStartSearchSec + 0 > 600)
+    {
+        MsgBox, 16, Ошибка, Ожидание после трейда: допустимо от 0 до 600 секунд!
+        return
+    }
     IniWrite, %PostTradeWaitSec%, %ConfigFile%, Settings, PostTradeWait
     IniWrite, %PostTradeWaitEnable%, %ConfigFile%, Settings, PostTradeWaitEnable
+
+    IniWrite, %WaitStartSearchSec%, %ConfigFile%, Settings, WaitStartSearch
 
     IniWrite, %WebHookCheckBox%, %ConfigFile%, WebHook, WebHookEnable
     IniWrite, %WebHookCheckBoxScreenshotTrade%, %ConfigFile%, WebHook, WebHookScreenshotTrade
@@ -756,7 +781,7 @@ LoadInput() {
     global SetingsMsg, SetingsCur, WebHookURL
     global WebHookCheckBox, WebHookCheckBoxScreenshotTrade, DryRun, VerifyPriceField
     global PostTradeWaitSec, PostTradeWaitEnable
-
+    global WaitStartSearchSec
     ConfigFile := A_ScriptDir . "\config\macro_settings.ini"
 
     if (!FileExist(ConfigFile)) {
@@ -766,6 +791,7 @@ LoadInput() {
     IniRead, SetingsMsg, %ConfigFile%, Settings, Message, %A_Space%
     IniRead, SetingsCur, %ConfigFile%, Settings, Canspend, 0
     IniRead, PostTradeWaitSec, %ConfigFile%, Settings, PostTradeWait, 30
+    IniRead, WaitStartSearchSec, %ConfigFile%, Settings, WaitStartSearch, 10
     IniRead, PostTradeWaitEnable, %ConfigFile%, Settings, PostTradeWaitEnable, 1
     IniRead, WebHookURL, %ConfigFile%, WebHook, DiscordWebHookURL, %A_Space%
     IniRead, WebHookCheckBox, %ConfigFile%, WebHook, WebHookEnable, 0
@@ -775,6 +801,7 @@ LoadInput() {
 
     GuiControl,, InputMsg, %SetingsMsg%
     GuiControl,, InputPostTradeWait, %PostTradeWaitSec%
+    GuiControl,, InputWaitStartSearch, %WaitStartSearchSec%
     GuiControl,, PostTradeWaitEnable, %PostTradeWaitEnable%
     GuiControl,, InputWebHook, %WebHookURL%
     GuiControl,, WebHookCheckBox, %WebHookCheckBox%
@@ -1190,6 +1217,27 @@ PrepareImageForOCR(pBitmap, Scale := 3) {
     return pScaled
 }
 
+; OCR подготовленного (масштабированного, ч/б) GDI+ битмапа.
+; Изображение сохраняется в PNG и отдаётся в файловый ocr(), поэтому нет
+; зависимости от ocrFromBitmap() из lib\OCR\OCR.ahk: в старых/сторонних копиях
+; библиотеки такой функции может не быть, и макрос падал с
+; "Call to nonexistent function". Результат распознавания идентичен.
+OCRTextFromBitmap(pBitmap, Lang := "ru") {
+    static TempFile := ""
+
+    if (pBitmap < 1)
+        return ""
+
+    if (TempFile = "")
+        TempFile := A_ScriptDir . "\lib\OCR\OfferLastScreen.png"
+    if (Gdip_SaveBitmapToFile(pBitmap, TempFile) < 0)
+        return ""
+
+    RecognizedText := ocr(TempFile, Lang)
+    FileDelete, %TempFile%
+    return RecognizedText
+}
+
 CleanOCRText(Text) {
 
     Text := RegExReplace(Text, "[\x{FEFF}\r]", "")
@@ -1488,7 +1536,7 @@ SearchingTrade() {
         Sleep, 1000
         if (!isRunning)
             break
-        if (!DryRun && !IsGameActive()) {
+        if (!DryRun && !ActivateGame()) {
             Sleep, 1000
             continue
         }
@@ -1513,13 +1561,13 @@ leaveSquad() {
     if (DryRun || !ActivateGame())
         return
     SendInput, {Esc}
-    Sleep, 200
+    Sleep, 500
     Click, 605, 245
-    Sleep, 200
+    Sleep, 500
     Click, 850, 595
-    Sleep, 200
+    Sleep, 500
     SendInput, {Esc}
-    Sleep, 200
+    Sleep, 500
 }
 
 GameWinHwnd() {
@@ -1718,7 +1766,7 @@ CalculatingSumItem(itemStr, ByRef nameOut := "", ByRef qtyOut := 0, ByRef qtyGue
 }
 
 ReadOfferSnapshot(ByRef Sum, Lang := "ru") {
-    global isRunning, isTradeRunning, DryRun
+    global isRunning, isTradeRunning, DryRun, WebhookURL
     Sum := 0
     if (!isRunning || !isTradeRunning)
         return ""
@@ -1734,7 +1782,6 @@ ReadOfferSnapshot(ByRef Sum, Lang := "ru") {
     if (Width <= 0 || Height <= 0)
         return ""
 
-    TempFile := A_ScriptDir . "\lib\OCR\CalculatingSumItemsLastScreen.png"
     pBitmap := Gdip_BitmapFromScreen(X1 . "|" . Y1 . "|" . Width . "|" . Height)
     if (pBitmap < 1)
         return ""
@@ -1743,11 +1790,8 @@ ReadOfferSnapshot(ByRef Sum, Lang := "ru") {
     if (pScaledBitmap < 1)
         return ""
 
-    Gdip_SaveBitmapToFile(pScaledBitmap, TempFile)
+    RecognizedText := OCRTextFromBitmap(pScaledBitmap, Lang)
     Gdip_DisposeImage(pScaledBitmap)
-
-    RecognizedText := ocr(TempFile, Lang)
-    FileDelete, %TempFile%
     TrimRecognizedText := Trim(RecognizedText, " `t`r`n")
 
     Sig := ""
@@ -1765,9 +1809,10 @@ ReadOfferSnapshot(ByRef Sum, Lang := "ru") {
             Sum := 0
             return ""
         }
-        if (QtyGuessed)
+        if (QtyGuessed) {
             LogMessage("Количество не распознано, считаю x1: " . ItemName)
             Discord_SendScreen(WebhookURL)
+        }
         Sig .= ItemName . " x " . ItemQty . ";"
         Total += ItemSum
     }
@@ -2094,24 +2139,25 @@ stopTrade() {
     isChecking := false
     LogMessage("Заканчиваю трейд")
 
-    leaveSquad()
-    Sleep, 200
-
     if (isRunning && !isPaused) {
         if (PostTradeWaitEnable && PostTradeWaitSec + 0 > 0) {
             LogMessage("Жду новое предложение (" . PostTradeWaitSec . " сек)")
             if (WaitNewOffer(PostTradeWaitSec + 0))
                 LogMessage("Новое предложение на экране, обрабатываю")
         }
-        if (isRunning && !isPaused) {
-            isChecking := true
-            LogMessage("Возобновляю поиск трейда")
-        }
+    }
+
+    leaveSquad()
+    Sleep, 200
+
+    if (isRunning && !isPaused) {
+        isChecking := true
+        LogMessage("Возобновляю поиск трейда")
     }
 }
 
 AbortTrade(Reason) {
-    global DryRun
+    global DryRun, WebhookURL
     LogMessage("Отменяю трейд: " . Reason)
     NotifyDiscord("Отменяю трейд: " . Reason, true)
     Discord_SendScreen(WebhookURL)
@@ -2129,7 +2175,9 @@ startTrade() {
     if (!isTradeRunning) {
         isTradeRunning := true
         LogMessage("Начинаю трейд")
-        Sleep, 10000
+
+        Sleep, WaitStartSearch * 1000
+
         tradeBot()
     }
 }
