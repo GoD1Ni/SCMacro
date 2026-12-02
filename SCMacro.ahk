@@ -1217,11 +1217,7 @@ PrepareImageForOCR(pBitmap, Scale := 3) {
     return pScaled
 }
 
-; OCR подготовленного (масштабированного, ч/б) GDI+ битмапа.
-; Изображение сохраняется в PNG и отдаётся в файловый ocr(), поэтому нет
-; зависимости от ocrFromBitmap() из lib\OCR\OCR.ahk: в старых/сторонних копиях
-; библиотеки такой функции может не быть, и макрос падал с
-; "Call to nonexistent function". Результат распознавания идентичен.
+
 OCRTextFromBitmap(pBitmap, Lang := "ru") {
     static TempFile := ""
 
@@ -2176,7 +2172,9 @@ startTrade() {
         isTradeRunning := true
         LogMessage("Начинаю трейд")
 
-        Sleep, WaitStartSearch * 1000
+        Sleep, % WaitStartSearchSec * 1000
+        LogMessage("Начинаю трейд")
+
 
         tradeBot()
     }
